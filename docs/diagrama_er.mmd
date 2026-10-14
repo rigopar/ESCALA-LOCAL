@@ -1,0 +1,24 @@
+erDiagram
+    usuarios ||--o{ analisis : "realiza"
+
+    usuarios {
+        INTEGER id PK "identity"
+        VARCHAR nombre "NOT NULL"
+        VARCHAR correo UK "NOT NULL, unico sin mayusculas"
+        VARCHAR contrasena_hash "NOT NULL, bcrypt o Argon2"
+        VARCHAR rol "usuario | administrador"
+        BOOLEAN activo "DEFAULT true"
+        TIMESTAMPTZ fecha_registro "DEFAULT now()"
+    }
+
+    analisis {
+        INTEGER id PK "identity"
+        INTEGER usuario_id FK "ON DELETE CASCADE"
+        VARCHAR tipo_fruto "jitomate | aguacate"
+        NUMERIC porcentaje_danio "0 a 100"
+        VARCHAR nivel "sano | leve | moderado | severo"
+        TEXT url_imagen_original "opcional"
+        TEXT url_imagen_resultado "opcional"
+        VARCHAR nota "opcional, RF-16"
+        TIMESTAMPTZ fecha "DEFAULT now()"
+    }

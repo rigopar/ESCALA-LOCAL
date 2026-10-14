@@ -6,6 +6,8 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
+from database import estado_bd
+
 app = FastAPI(title="Escala API - Demo")
 
 # En la demo se permite cualquier origen. En producción se debe restringir
@@ -100,7 +102,9 @@ def analizar_imagen(img: np.ndarray) -> dict:
 
 @app.get("/api/salud")
 def salud():
-    return {"estado": "ok"}
+    # "estado" sigue indicando que el servidor responde (el frontend lo usa para
+    # despertarlo); "base_datos" informa si la conexión a la BD funciona.
+    return {"estado": "ok", "base_datos": estado_bd()}
 
 
 @app.post("/api/analizar")

@@ -1,0 +1,8 @@
+# Secretos: la cadena de conexión nunca se sube a GitHub
+.env
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.pyc
