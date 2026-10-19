@@ -1,0 +1,3 @@
+# Optional dependency for custom YOLO segmentation training and inference.
+# Install only in a Python version supported by the current PyTorch release.
+ultralytics>=8.3,<9

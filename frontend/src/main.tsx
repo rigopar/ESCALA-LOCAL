@@ -7,6 +7,7 @@ const tema = createTheme({
   palette: {
     primary: { main: '#2E7D32' },
     error: { main: '#C62828' },
+    background: { default: '#edf1ef' },
   },
 })
 
