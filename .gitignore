@@ -3,6 +3,21 @@
 !.env.example
 
 # Python
-.venv/
 __pycache__/
-*.pyc
+*.py[cod]
+.venv*/
+
+backend/runs/
+backend/models/*.pt
+backend/datasets/fruit_damage/images/train/*
+backend/datasets/fruit_damage/images/val/*
+backend/datasets/fruit_damage/images/test/*
+backend/datasets/fruit_damage/labels/train/*
+backend/datasets/fruit_damage/labels/val/*
+backend/datasets/fruit_damage/labels/test/*
+!backend/datasets/fruit_damage/images/train/.gitkeep
+!backend/datasets/fruit_damage/images/val/.gitkeep
+!backend/datasets/fruit_damage/images/test/.gitkeep
+!backend/datasets/fruit_damage/labels/train/.gitkeep
+!backend/datasets/fruit_damage/labels/val/.gitkeep
+!backend/datasets/fruit_damage/labels/test/.gitkeep
