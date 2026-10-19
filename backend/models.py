@@ -42,6 +42,9 @@ class Usuario(Base):
     fecha_registro: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # Bloqueo temporal tras 5 intentos fallidos consecutivos de inicio de sesión (RNF-12)
+    intentos_fallidos: Mapped[int] = mapped_column(Integer, server_default="0")
+    bloqueado_hasta: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     analisis: Mapped[list["Analisis"]] = relationship(
         back_populates="usuario", cascade="all, delete-orphan", passive_deletes=True

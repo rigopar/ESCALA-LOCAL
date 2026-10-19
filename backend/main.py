@@ -8,11 +8,16 @@ import cv2
 import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
+import auth
 from database import estado_bd
+from errores import manejar_validacion
 
 app = FastAPI(title="Escala API - Demo")
+app.include_router(auth.router)
+app.add_exception_handler(RequestValidationError, manejar_validacion)
 
 # En la demo se permite cualquier origen. En producción se debe restringir
 # al dominio del frontend (RIE-17).

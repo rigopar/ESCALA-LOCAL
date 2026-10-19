@@ -11,8 +11,14 @@ CREATE TABLE IF NOT EXISTS usuarios (
     rol             VARCHAR(20)   NOT NULL DEFAULT 'usuario',
     activo          BOOLEAN       NOT NULL DEFAULT true,
     fecha_registro  TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    intentos_fallidos INTEGER     NOT NULL DEFAULT 0,        -- bloqueo tras 5 intentos (RNF-12)
+    bloqueado_hasta   TIMESTAMPTZ,
     CONSTRAINT ck_usuarios_rol CHECK (rol IN ('usuario', 'administrador'))   -- RNF-08
 );
+
+-- Para bases creadas antes del sprint 2 (cuando usuarios no tenía estas columnas)
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS intentos_fallidos INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bloqueado_hasta   TIMESTAMPTZ;
 
 -- El correo es único sin distinguir mayúsculas
 CREATE UNIQUE INDEX IF NOT EXISTS ux_usuarios_correo_lower ON usuarios (lower(correo));

@@ -1,0 +1,67 @@
+"""Esquemas de entrada y salida de la API (Pydantic).
+
+Los modelos de SQLAlchemy (models.py) nunca se devuelven directamente: las
+respuestas usan estos esquemas para que la contraseña y su hash no salgan nunca.
+"""
+import re
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+PATRON_CORREO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MAX_BYTES_CONTRASENA = 72   # límite de bcrypt
+
+Nombre = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+Correo = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=254)]
+
+
+def validar_correo(correo: str) -> str:
+    if not PATRON_CORREO.match(correo):
+        raise ValueError("No es un correo electrónico válido")
+    return correo
+
+
+class RegistroEntrada(BaseModel):
+    nombre: Nombre = Field(examples=["Ana López"])
+    correo: Correo = Field(examples=["ana@ejemplo.com"])
+    contrasena: str = Field(min_length=8, max_length=72, examples=["Jitomate2026"])
+
+    _correo = field_validator("correo")(validar_correo)
+
+    @field_validator("contrasena")
+    @classmethod
+    def contrasena_cabe_en_bcrypt(cls, contrasena: str) -> str:
+        # Con acentos o ñ un carácter ocupa más de un byte
+        if len(contrasena.encode("utf-8")) > MAX_BYTES_CONTRASENA:
+            raise ValueError("La contraseña es demasiado larga")
+        return contrasena
+
+
+class LoginEntrada(BaseModel):
+    correo: Correo = Field(examples=["ana@ejemplo.com"])
+    contrasena: str = Field(min_length=1, max_length=200, examples=["Jitomate2026"])
+
+
+class UsuarioPublico(BaseModel):
+    """Datos del usuario que sí se pueden devolver (sin contraseña ni hash)."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    nombre: str
+    correo: str
+    rol: str
+    activo: bool
+    fecha_registro: datetime
+
+
+class TokenSalida(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expira_en: int = Field(description="Segundos de vida del token")
+    usuario: UsuarioPublico
+
+
+class Error(BaseModel):
+    """Forma de todas las respuestas de error (se documenta en /docs)."""
+    detail: str

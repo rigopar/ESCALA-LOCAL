@@ -9,6 +9,8 @@ erDiagram
         VARCHAR rol "usuario | administrador"
         BOOLEAN activo "DEFAULT true"
         TIMESTAMPTZ fecha_registro "DEFAULT now()"
+        INTEGER intentos_fallidos "DEFAULT 0, bloqueo RNF-12"
+        TIMESTAMPTZ bloqueado_hasta "opcional"
     }
 
     analisis {
