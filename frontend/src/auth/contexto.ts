@@ -1,0 +1,26 @@
+import { createContext, useContext } from 'react'
+import type { DatosRegistro, Usuario } from '../api/auth'
+import type { OpcionesPeticion } from '../api/cliente'
+
+// verificando: hay una sesión guardada y se está confirmando con el servidor
+export type EstadoSesion = 'verificando' | 'anonimo' | 'autenticado'
+
+export type ValorAuth = {
+  estado: EstadoSesion
+  usuario: Usuario | null
+  // Lanzan ErrorApi; su .message se puede mostrar tal cual
+  iniciarSesion: (correo: string, contrasena: string) => Promise<Usuario>
+  // Crea la cuenta e inicia sesión con ella
+  registrar: (datos: DatosRegistro) => Promise<Usuario>
+  cerrarSesion: () => void
+  // Para las rutas protegidas (🔒): agrega el token y cierra la sesión si el servidor responde 401
+  peticionConSesion: <T>(ruta: string, opciones?: Omit<OpcionesPeticion, 'token'>) => Promise<T>
+}
+
+export const ContextoAuth = createContext<ValorAuth | null>(null)
+
+export function useAuth(): ValorAuth {
+  const valor = useContext(ContextoAuth)
+  if (!valor) throw new Error('useAuth debe usarse dentro de <AuthProvider>.')
+  return valor
+}

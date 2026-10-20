@@ -35,6 +35,9 @@ class RegistroEntrada(BaseModel):
         # Con acentos o ñ un carácter ocupa más de un byte
         if len(contrasena.encode("utf-8")) > MAX_BYTES_CONTRASENA:
             raise ValueError("La contraseña es demasiado larga")
+        # Misma regla que muestra la pantalla de registro
+        if not any(c.isalpha() for c in contrasena) or not any(c.isdigit() for c in contrasena):
+            raise ValueError("La contraseña debe tener al menos una letra y un número")
         return contrasena
 
 

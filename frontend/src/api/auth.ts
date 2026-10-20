@@ -1,0 +1,38 @@
+// Endpoints de autenticación del backend (ver docs/api_endpoints.md).
+import { peticion } from './cliente'
+
+export type Rol = 'usuario' | 'administrador'
+
+export type Usuario = {
+  id: number
+  nombre: string
+  correo: string
+  rol: Rol
+  activo: boolean
+  fecha_registro: string
+}
+
+export type RespuestaLogin = {
+  access_token: string
+  token_type: 'bearer'
+  // Segundos de vida del token
+  expira_en: number
+  usuario: Usuario
+}
+
+export type DatosRegistro = { nombre: string, correo: string, contrasena: string }
+
+// 201 con el usuario creado · 409 correo repetido · 422 datos inválidos
+export function registrar(datos: DatosRegistro) {
+  return peticion<Usuario>('/api/auth/registro', { metodo: 'POST', cuerpo: datos })
+}
+
+// 200 con el token · 401 credenciales incorrectas · 403 cuenta desactivada · 429 bloqueada
+export function iniciarSesion(correo: string, contrasena: string) {
+  return peticion<RespuestaLogin>('/api/auth/login', { metodo: 'POST', cuerpo: { correo, contrasena } })
+}
+
+// 200 con el usuario del token · 401 sin token, inválido o vencido
+export function obtenerUsuarioActual(token: string, senal?: AbortSignal) {
+  return peticion<Usuario>('/api/auth/yo', { token, senal })
+}

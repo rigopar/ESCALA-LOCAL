@@ -1,0 +1,94 @@
+# Conectar las pantallas de acceso con la API
+
+La conexión ya está hecha en `frontend/src/api/` y `frontend/src/auth/`. Las pantallas solo
+tienen que llamar a `useAuth()`. `<AuthProvider>` ya envuelve a `<App />` en `main.tsx`.
+
+| Archivo | Qué hace |
+|---|---|
+| `api/cliente.ts` | `peticion()` para cualquier llamada al backend y la clase `ErrorApi` |
+| `api/auth.ts` | Llamadas a registro, login y `/api/auth/yo`, con sus tipos |
+| `auth/sesion.ts` | Guarda la sesión en el navegador (token + usuario, nunca la contraseña) |
+| `auth/validacion.ts` | Validaciones del formulario con los textos del diseño |
+| `auth/contexto.ts` | `useAuth()` |
+| `auth/AuthProvider.tsx` | Mantiene la sesión, la verifica al recargar y la cierra cuando vence |
+
+## `useAuth()`
+
+```tsx
+const { estado, usuario, iniciarSesion, registrar, cerrarSesion, peticionConSesion } = useAuth()
+```
+
+- `estado`: `'verificando'` (recargó la página y se está revisando la sesión), `'anonimo'` o `'autenticado'`.
+- `usuario`: `{ id, nombre, correo, rol, activo, fecha_registro }` o `null`.
+- `iniciarSesion(correo, contrasena)` y `registrar({ nombre, correo, contrasena })` lanzan `ErrorApi`
+  si algo falla. **Su `message` ya viene en español y se puede mostrar tal cual.**
+  `registrar` crea la cuenta y además inicia sesión.
+- `peticionConSesion(ruta, opciones)`: para las rutas 🔒 (por ejemplo el historial). Agrega el token y,
+  si el servidor responde 401, cierra la sesión.
+
+## Inicio de sesión
+
+```tsx
+import { useState, type FormEvent } from 'react'
+import { useAuth } from './auth/contexto'
+import { ErrorApi } from './api/cliente'
+import { validarLogin } from './auth/validacion'
+
+const { iniciarSesion } = useAuth()
+const [error, setError] = useState('')
+const [enviando, setEnviando] = useState(false)
+
+const enviar = async (event: FormEvent<HTMLFormElement>) => {
+  event.preventDefault()
+  const datos = new FormData(event.currentTarget)
+  const correo = String(datos.get('email') ?? '')
+  const contrasena = String(datos.get('password') ?? '')
+  const errores = validarLogin(correo, contrasena)
+  if (errores.correo || errores.contrasena) return setError(errores.correo ?? errores.contrasena ?? '')
+
+  setEnviando(true)
+  setError('')
+  try {
+    await iniciarSesion(correo, contrasena)
+    irA('inicio')
+  } catch (e) {
+    setError(e instanceof ErrorApi ? e.message : 'Ocurrió un error inesperado.')
+  } finally {
+    setEnviando(false)
+  }
+}
+```
+
+Mensajes que puede mostrar: "Correo o contraseña incorrectos." (401), "La cuenta está desactivada." (403),
+"Demasiados intentos fallidos. Intente de nuevo en 15 minuto(s)." (429) y el de sin conexión.
+
+## Registro
+
+```tsx
+import { requisitosContrasena, validarRegistro, TEXTO_REQUISITOS_CONTRASENA } from './auth/validacion'
+
+const errores = validarRegistro({ nombre, correo, contrasena, confirmacion })
+// errores.nombre / .correo / .contrasena / .confirmacion -> texto para debajo de cada campo
+// Si no hay errores: await registrar({ nombre, correo, contrasena })
+
+// Línea "✓ Al menos 8 caracteres, una letra y un número." en vivo:
+const { cumple } = requisitosContrasena(contrasena)
+```
+
+Si el correo ya existe, `registrar` lanza `ErrorApi` con estado 409 y el mensaje
+"Ya existe una cuenta con ese correo.". Con estado 422, `e.errores` trae `[{ campo, mensaje }]`.
+
+## Datos del usuario y cerrar sesión
+
+```tsx
+const { estado, usuario, cerrarSesion } = useAuth()
+
+if (estado === 'verificando') return <p>Cargando…</p>
+// Iniciales para el avatar: usuario?.nombre.split(' ').map((p) => p[0]).slice(0, 2).join('')
+<button onClick={() => { cerrarSesion(); irA('inicio-sesion') }}>Cerrar sesión</button>
+```
+
+## Recuperar acceso
+
+El backend todavía **no** tiene recuperación de contraseña (RF-03, siguiente sprint). Por ahora las
+pantallas "Recuperar acceso" y "Revisa tu correo" siguen siendo una simulación.

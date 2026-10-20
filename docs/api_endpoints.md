@@ -31,7 +31,7 @@ Las rutas planeadas son una propuesta para los siguientes sprints; sus detalles 
 |---|---|---|
 | `nombre` | texto | obligatorio, 1 a 100 caracteres (se quitan espacios al inicio y final) |
 | `correo` | texto | obligatorio, formato de correo, máx. 254; se guarda en minúsculas y es único |
-| `contrasena` | texto | obligatorio, 8 a 72 caracteres |
+| `contrasena` | texto | obligatorio, 8 a 72 caracteres, al menos una letra y un número |
 
 **LoginEntrada**: `correo` (texto), `contrasena` (texto).
 
