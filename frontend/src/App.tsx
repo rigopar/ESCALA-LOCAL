@@ -1,4 +1,10 @@
-import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useMemo, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
+import { ErrorApi } from './api/cliente'
+import { useAuth } from './auth/contexto'
+import {
+  requisitosContrasena, TEXTO_REQUISITOS_CONTRASENA, validarLogin, validarRegistro,
+  type ErroresFormulario,
+} from './auth/validacion'
 import './App.css'
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
@@ -69,6 +75,16 @@ const NIVEL_TEXTO: Record<Nivel, string> = {
   severo: 'Severo',
 }
 
+const VISTAS_ACCESO: Vista[] = ['inicio-sesion', 'registro', 'recuperar-acceso', 'revisa-correo']
+
+function iniciales(nombre: string) {
+  return nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((parte) => parte[0].toUpperCase()).join('')
+}
+
+function mensajeDeError(error: unknown) {
+  return error instanceof ErrorApi ? error.message : 'Ocurrió un error inesperado. Inténtalo de nuevo.'
+}
+
 function esNivel(valor: unknown): valor is Nivel {
   return valor === 'sano' || valor === 'leve' || valor === 'moderado' || valor === 'severo'
 }
@@ -82,7 +98,16 @@ function Fruta({ fruto, src, alt }: { fruto: Fruto; src?: string; alt: string })
 }
 
 function App() {
-  const [vista, setVista] = useState<Vista>('inicio')
+  const { estado: estadoSesion, usuario, iniciarSesion, registrar, cerrarSesion } = useAuth()
+  const [vistaElegida, setVista] = useState<Vista>('inicio')
+  // Sin sesión solo se pueden ver las pantallas de acceso
+  const vista: Vista = estadoSesion === 'anonimo' && !VISTAS_ACCESO.includes(vistaElegida)
+    ? 'inicio-sesion'
+    : vistaElegida
+  const [errorAcceso, setErrorAcceso] = useState('')
+  const [erroresCampo, setErroresCampo] = useState<ErroresFormulario<string>>({})
+  const [enviandoAcceso, setEnviandoAcceso] = useState(false)
+  const [contrasenaNueva, setContrasenaNueva] = useState('')
   const [fruto, setFruto] = useState<Fruto>('jitomate')
   const [archivo, setArchivo] = useState<File | null>(null)
   const [vistaPrevia, setVistaPrevia] = useState<string | null>(null)
@@ -267,6 +292,14 @@ function App() {
   const irA = (destino: Vista) => {
     setVista(destino)
     setMenuAbierto(false)
+    setErrorAcceso('')
+    setErroresCampo({})
+    setContrasenaNueva('')
+  }
+
+  const salir = () => {
+    cerrarSesion()
+    irA('inicio-sesion')
   }
 
   const eliminarRegistro = () => {
@@ -275,22 +308,56 @@ function App() {
     setVista('historial')
   }
 
+  // Envía un formulario de acceso: valida, llama a la API y muestra el error que devuelva
+  const enviarAcceso = async (errores: ErroresFormulario<string>, accion: () => Promise<unknown>) => {
+    setErroresCampo(errores)
+    setErrorAcceso('')
+    if (Object.keys(errores).length > 0) return
+    setEnviandoAcceso(true)
+    try {
+      await accion()
+      irA('inicio')
+    } catch (error) {
+      setErrorAcceso(mensajeDeError(error))
+      // Errores 422 del backend: se marcan en su campo
+      if (error instanceof ErrorApi && error.errores.length > 0) {
+        setErroresCampo(Object.fromEntries(error.errores.map((e) => [e.campo, e.mensaje])))
+      }
+    } finally {
+      setEnviandoAcceso(false)
+    }
+  }
+
+  // Al editar un campo se quita su mensaje de error (los inputs se llaman igual que los campos)
+  const limpiarErrorCampo = (event: FormEvent<HTMLFormElement>) => {
+    const { name } = event.target as HTMLInputElement
+    if (erroresCampo[name]) setErroresCampo(({ [name]: _quitado, ...resto }) => resto)
+  }
+
   const confirmarLogin = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    setVista('inicio')
+    const datos = new FormData(event.currentTarget)
+    const correo = String(datos.get('correo') ?? '')
+    const contrasena = String(datos.get('contrasena') ?? '')
+    void enviarAcceso(validarLogin(correo, contrasena), () => iniciarSesion(correo, contrasena))
   }
 
   const confirmarRegistro = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const datos = new FormData(event.currentTarget)
-    setCorreoAcceso(String(datos.get('email') ?? ''))
-    setVista('revisa-correo')
+    const campos = {
+      nombre: String(datos.get('nombre') ?? ''),
+      correo: String(datos.get('correo') ?? ''),
+      contrasena: String(datos.get('contrasena') ?? ''),
+      confirmacion: String(datos.get('confirmacion') ?? ''),
+    }
+    void enviarAcceso(validarRegistro(campos), () => registrar(campos))
   }
 
   const confirmarRecuperacion = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const datos = new FormData(event.currentTarget)
-    setCorreoAcceso(String(datos.get('email') ?? ''))
+    setCorreoAcceso(String(datos.get('correo') ?? ''))
     setVista('revisa-correo')
   }
 
@@ -315,9 +382,9 @@ function App() {
             <button className={vista === 'estadisticas' ? 'active' : ''} onClick={() => irA('estadisticas')}><span aria-hidden="true">▥</span>Estadísticas</button>
           </nav>
           <div className="sidebar-profile">
-            <span className="avatar">AM</span>
-            <span><strong>Ana Martínez</strong><small>Laboratorio · Demo</small></span>
-            <button onClick={() => irA('inicio-sesion')} aria-label="Abrir acceso de cuenta">⋯</button>
+            <span className="avatar">{iniciales(usuario?.nombre ?? '')}</span>
+            <span><strong>{usuario?.nombre}</strong><small>{usuario?.correo}</small></span>
+            <button onClick={salir} aria-label="Cerrar sesión" title="Cerrar sesión">⏻</button>
           </div>
         </aside>
       )}
@@ -332,7 +399,7 @@ function App() {
             <div className="breadcrumbs"><span>Laboratorio</span><span aria-hidden="true">/</span><strong>Supervisión y calidad</strong></div>
             <div className="header-actions">
               <span className="demo-badge">DEMO</span>
-              <button className="account-trigger" onClick={() => irA('inicio-sesion')} aria-label="Cuenta de Ana Martínez">AM</button>
+              <button className="account-trigger" onClick={() => setMenuAbierto((abierto) => !abierto)} aria-label={`Cuenta de ${usuario?.nombre ?? ''}`} title={usuario?.correo}>{iniciales(usuario?.nombre ?? '')}</button>
               <button className="menu-trigger" onClick={() => setMenuAbierto((abierto) => !abierto)} aria-expanded={menuAbierto}>
                 Menú <span aria-hidden="true">☰</span>
               </button>
@@ -343,7 +410,7 @@ function App() {
                 <button onClick={() => irA('historial')}>Historial de análisis</button>
                 <button onClick={() => irA('estadisticas')}>Estadísticas</button>
                 <button onClick={iniciarAnalisis}>Nuevo análisis</button>
-                <button onClick={() => irA('inicio-sesion')}>Cuenta</button>
+                <button onClick={salir}>Cerrar sesión</button>
               </nav>
             )}
           </header>
@@ -355,14 +422,21 @@ function App() {
           <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
           <p className="eyebrow">LABORATORIO / ESCALA</p>
           <PageHeading title="Inicia sesión" subtitle="Accede a tu laboratorio para continuar." />
-          <form onSubmit={confirmarLogin}>
-            <label className="form-field">Correo electrónico<input type="email" name="email" autoComplete="email" required placeholder="nombre@laboratorio.com" /></label>
-            <label className="form-field">Contraseña<input type="password" name="password" autoComplete="current-password" required minLength={8} placeholder="Mínimo 8 caracteres" /></label>
+          <form onSubmit={confirmarLogin} onInput={limpiarErrorCampo} noValidate>
+            {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
+            <CampoAcceso etiqueta="Correo electrónico" error={erroresCampo.correo}>
+              <input type="email" name="correo" autoComplete="email" placeholder="nombre@laboratorio.com" />
+            </CampoAcceso>
+            <CampoAcceso etiqueta="Contraseña" error={erroresCampo.contrasena}>
+              <input type="password" name="contrasena" autoComplete="current-password" placeholder="Tu contraseña" />
+            </CampoAcceso>
             <button className="text-button auth-link" type="button" onClick={() => irA('recuperar-acceso')}>¿Olvidaste tu contraseña?</button>
-            <button className="button button--primary" type="submit">Iniciar sesión</button>
+            <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
+              {enviandoAcceso ? 'Iniciando sesión…' : 'Iniciar sesión'}
+            </button>
           </form>
           <p className="auth-switch">¿Aún no tienes cuenta? <button className="text-button" onClick={() => irA('registro')}>Crear cuenta</button></p>
-          <small>Acceso de demostración; la aplicación no configura cuentas ni almacena credenciales.</small>
+          <small>Tu sesión se mantiene en este navegador hasta que la cierres o expire.</small>
         </section>
       )}
 
@@ -371,14 +445,31 @@ function App() {
           <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
           <p className="eyebrow">LABORATORIO / ESCALA</p>
           <PageHeading title="Crea tu cuenta" subtitle="Registra tu acceso al laboratorio." />
-          <form onSubmit={confirmarRegistro}>
-            <label className="form-field">Nombre completo<input name="name" autoComplete="name" required placeholder="Tu nombre" /></label>
-            <label className="form-field">Correo electrónico<input type="email" name="email" autoComplete="email" required placeholder="nombre@laboratorio.com" /></label>
-            <label className="form-field">Contraseña<input type="password" name="password" autoComplete="new-password" required minLength={8} placeholder="Mínimo 8 caracteres" /></label>
-            <button className="button button--primary" type="submit">Crear cuenta</button>
+          <form onSubmit={confirmarRegistro} onInput={limpiarErrorCampo} noValidate>
+            {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
+            <CampoAcceso etiqueta="Nombre completo" error={erroresCampo.nombre}>
+              <input name="nombre" autoComplete="name" placeholder="Tu nombre" />
+            </CampoAcceso>
+            <CampoAcceso etiqueta="Correo electrónico" error={erroresCampo.correo}>
+              <input type="email" name="correo" autoComplete="email" placeholder="nombre@laboratorio.com" />
+            </CampoAcceso>
+            <CampoAcceso
+              etiqueta="Contraseña"
+              error={erroresCampo.contrasena}
+              ayuda={`${requisitosContrasena(contrasenaNueva).cumple ? '✓' : '•'} ${TEXTO_REQUISITOS_CONTRASENA}`}
+            >
+              <input type="password" name="contrasena" autoComplete="new-password" placeholder="Mínimo 8 caracteres"
+                onChange={(event) => setContrasenaNueva(event.target.value)} />
+            </CampoAcceso>
+            <CampoAcceso etiqueta="Confirmar contraseña" error={erroresCampo.confirmacion}>
+              <input type="password" name="confirmacion" autoComplete="new-password" placeholder="Repite la contraseña" />
+            </CampoAcceso>
+            <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
+              {enviandoAcceso ? 'Creando cuenta…' : 'Crear cuenta'}
+            </button>
           </form>
           <p className="auth-switch">¿Ya tienes cuenta? <button className="text-button" onClick={() => irA('inicio-sesion')}>Iniciar sesión</button></p>
-          <small>Registro ilustrativo. No se crea una cuenta real ni se guardan tus datos.</small>
+          <small>Tu cuenta se guarda en la base de datos de Escala; la contraseña se almacena cifrada.</small>
         </section>
       )}
 
@@ -409,7 +500,7 @@ function App() {
       {vista === 'inicio' && (
         <>
           <section className="page-heading home-heading">
-            <h1>Hola, Ana</h1>
+            <h1>Hola, {usuario?.nombre.split(' ')[0]}</h1>
             <p>Tu laboratorio, listo para la siguiente muestra.</p>
             <p className="eyebrow">Datos de demostración</p>
           </section>
@@ -732,7 +823,7 @@ function App() {
       )}
       </div>
 
-      <footer className="app-footer">Proyecto Escala · Segmentación heurística ilustrativa. Sin base de datos; los análisis guardados son temporales.</footer>
+      <footer className="app-footer">Proyecto Escala · Segmentación heurística ilustrativa. Las cuentas se guardan en la base de datos; los análisis todavía son temporales.</footer>
       </section>
 
       {!esAcceso && (
@@ -744,6 +835,22 @@ function App() {
         </nav>
       )}
     </main>
+  )
+}
+
+function CampoAcceso({ etiqueta, error, ayuda, children }: {
+  etiqueta: string
+  error?: string
+  ayuda?: string
+  children: ReactNode
+}) {
+  return (
+    <label className={`form-field${error ? ' form-field--error' : ''}`}>
+      {etiqueta}
+      {children}
+      {error ? <span className="field-message field-message--error">{error}</span>
+        : ayuda && <span className="field-message">{ayuda}</span>}
+    </label>
   )
 }
 

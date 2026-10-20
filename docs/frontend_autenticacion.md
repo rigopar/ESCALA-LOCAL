@@ -3,6 +3,11 @@
 La conexión ya está hecha en `frontend/src/api/` y `frontend/src/auth/`. Las pantallas solo
 tienen que llamar a `useAuth()`. `<AuthProvider>` ya envuelve a `<App />` en `main.tsx`.
 
+**Las pantallas actuales de `App.tsx` ya están conectadas** (inicio de sesión, registro, nombre del
+usuario y cerrar sesión). Si se cambia el diseño, basta con conservar en los formularios los
+manejadores `confirmarLogin` / `confirmarRegistro` y los `name` de los inputs: `nombre`, `correo`,
+`contrasena` y `confirmacion`. Sin sesión, la app solo muestra las pantallas de acceso.
+
 | Archivo | Qué hace |
 |---|---|
 | `api/cliente.ts` | `peticion()` para cualquier llamada al backend y la clase `ErrorApi` |
@@ -41,8 +46,8 @@ const [enviando, setEnviando] = useState(false)
 const enviar = async (event: FormEvent<HTMLFormElement>) => {
   event.preventDefault()
   const datos = new FormData(event.currentTarget)
-  const correo = String(datos.get('email') ?? '')
-  const contrasena = String(datos.get('password') ?? '')
+  const correo = String(datos.get('correo') ?? '')
+  const contrasena = String(datos.get('contrasena') ?? '')
   const errores = validarLogin(correo, contrasena)
   if (errores.correo || errores.contrasena) return setError(errores.correo ?? errores.contrasena ?? '')
 
