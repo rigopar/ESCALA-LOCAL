@@ -1,8 +1,10 @@
 import { useMemo, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
+import { restablecerContrasena, solicitarRecuperacion } from './api/auth'
 import { ErrorApi } from './api/cliente'
 import { useAuth } from './auth/contexto'
 import {
-  requisitosContrasena, TEXTO_REQUISITOS_CONTRASENA, validarLogin, validarRegistro,
+  requisitosContrasena, TEXTO_REQUISITOS_CONTRASENA, validarCorreo, validarLogin, validarNuevaContrasena,
+  validarRegistro,
   type ErroresFormulario,
 } from './auth/validacion'
 import './App.css'
@@ -34,6 +36,7 @@ type Vista =
   | 'registro'
   | 'recuperar-acceso'
   | 'revisa-correo'
+  | 'nueva-contrasena'
 
 type Resultado = {
   porcentaje: number
@@ -75,7 +78,12 @@ const NIVEL_TEXTO: Record<Nivel, string> = {
   severo: 'Severo',
 }
 
-const VISTAS_ACCESO: Vista[] = ['inicio-sesion', 'registro', 'recuperar-acceso', 'revisa-correo']
+const VISTAS_ACCESO: Vista[] = ['inicio-sesion', 'registro', 'recuperar-acceso', 'revisa-correo', 'nueva-contrasena']
+
+// El enlace del correo de recuperación abre la app con ?restablecer=<token>
+const TOKEN_RESTABLECER = new URLSearchParams(window.location.search).get('restablecer')
+// Se quita de la barra de direcciones para que no quede en el historial del navegador
+if (TOKEN_RESTABLECER) window.history.replaceState(null, '', window.location.pathname)
 
 function iniciales(nombre: string) {
   return nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((parte) => parte[0].toUpperCase()).join('')
@@ -99,7 +107,7 @@ function Fruta({ fruto, src, alt }: { fruto: Fruto; src?: string; alt: string })
 
 function App() {
   const { estado: estadoSesion, usuario, iniciarSesion, registrar, cerrarSesion } = useAuth()
-  const [vistaElegida, setVista] = useState<Vista>('inicio')
+  const [vistaElegida, setVista] = useState<Vista>(TOKEN_RESTABLECER ? 'nueva-contrasena' : 'inicio')
   // Sin sesión solo se pueden ver las pantallas de acceso
   const vista: Vista = estadoSesion === 'anonimo' && !VISTAS_ACCESO.includes(vistaElegida)
     ? 'inicio-sesion'
@@ -108,6 +116,8 @@ function App() {
   const [erroresCampo, setErroresCampo] = useState<ErroresFormulario<string>>({})
   const [enviandoAcceso, setEnviandoAcceso] = useState(false)
   const [contrasenaNueva, setContrasenaNueva] = useState('')
+  // Aviso verde en la pantalla de inicio de sesión (por ejemplo, tras cambiar la contraseña)
+  const [avisoAcceso, setAvisoAcceso] = useState('')
   const [fruto, setFruto] = useState<Fruto>('jitomate')
   const [archivo, setArchivo] = useState<File | null>(null)
   const [vistaPrevia, setVistaPrevia] = useState<string | null>(null)
@@ -295,6 +305,7 @@ function App() {
     setErrorAcceso('')
     setErroresCampo({})
     setContrasenaNueva('')
+    setAvisoAcceso('')
   }
 
   const salir = () => {
@@ -309,14 +320,18 @@ function App() {
   }
 
   // Envía un formulario de acceso: valida, llama a la API y muestra el error que devuelva
-  const enviarAcceso = async (errores: ErroresFormulario<string>, accion: () => Promise<unknown>) => {
+  const enviarAcceso = async (
+    errores: ErroresFormulario<string>,
+    accion: () => Promise<unknown>,
+    alTerminar: () => void = () => irA('inicio'),
+  ) => {
     setErroresCampo(errores)
     setErrorAcceso('')
     if (Object.keys(errores).length > 0) return
     setEnviandoAcceso(true)
     try {
       await accion()
-      irA('inicio')
+      alTerminar()
     } catch (error) {
       setErrorAcceso(mensajeDeError(error))
       // Errores 422 del backend: se marcan en su campo
@@ -356,15 +371,35 @@ function App() {
 
   const confirmarRecuperacion = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    const correo = String(new FormData(event.currentTarget).get('correo') ?? '').trim()
+    const errorCorreo = validarCorreo(correo)
+    void enviarAcceso(errorCorreo ? { correo: errorCorreo } : {}, () => solicitarRecuperacion(correo), () => {
+      irA('revisa-correo')
+      setCorreoAcceso(correo)
+    })
+  }
+
+  const confirmarNuevaContrasena = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
     const datos = new FormData(event.currentTarget)
-    setCorreoAcceso(String(datos.get('correo') ?? ''))
-    setVista('revisa-correo')
+    const contrasena = String(datos.get('contrasena') ?? '')
+    const confirmacion = String(datos.get('confirmacion') ?? '')
+    void enviarAcceso(
+      validarNuevaContrasena(contrasena, confirmacion),
+      () => restablecerContrasena(TOKEN_RESTABLECER ?? '', contrasena),
+      () => {
+        cerrarSesion()   // si había una sesión abierta, el servidor ya la invalidó
+        irA('inicio-sesion')
+        setAvisoAcceso('Tu contraseña se actualizó. Inicia sesión con la nueva.')
+      },
+    )
   }
 
   const esAcceso = vista === 'inicio-sesion'
     || vista === 'registro'
     || vista === 'recuperar-acceso'
     || vista === 'revisa-correo'
+    || vista === 'nueva-contrasena'
 
   return (
     <main className={`app-shell${esAcceso ? ' app-shell--auth' : ''}`}>
@@ -423,6 +458,7 @@ function App() {
           <p className="eyebrow">LABORATORIO / ESCALA</p>
           <PageHeading title="Inicia sesión" subtitle="Accede a tu laboratorio para continuar." />
           <form onSubmit={confirmarLogin} onInput={limpiarErrorCampo} noValidate>
+            {avisoAcceso && !errorAcceso && <div className="notice notice--success" role="status">{avisoAcceso}</div>}
             {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
             <CampoAcceso etiqueta="Correo electrónico" error={erroresCampo.correo}>
               <input type="email" name="correo" autoComplete="email" placeholder="nombre@laboratorio.com" />
@@ -478,12 +514,17 @@ function App() {
           <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
           <p className="eyebrow">LABORATORIO / ESCALA</p>
           <PageHeading title="Recupera tu acceso" subtitle="Te enviaremos instrucciones para restablecer tu contraseña." />
-          <form onSubmit={confirmarRecuperacion}>
-            <label className="form-field">Correo electrónico<input type="email" name="email" autoComplete="email" required placeholder="nombre@laboratorio.com" /></label>
-            <button className="button button--primary" type="submit">Enviar instrucciones</button>
+          <form onSubmit={confirmarRecuperacion} onInput={limpiarErrorCampo} noValidate>
+            {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
+            <CampoAcceso etiqueta="Correo electrónico" error={erroresCampo.correo}>
+              <input type="email" name="correo" autoComplete="email" placeholder="nombre@laboratorio.com" defaultValue={correoAcceso} />
+            </CampoAcceso>
+            <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
+              {enviandoAcceso ? 'Enviando…' : 'Enviar instrucciones'}
+            </button>
           </form>
           <button className="text-button auth-link" onClick={() => irA('inicio-sesion')}>Volver a iniciar sesión</button>
-          <small>Recuperación ilustrativa. La aplicación no envía correos.</small>
+          <small>Por seguridad, la respuesta será la misma exista o no una cuenta con este correo.</small>
         </section>
       )}
 
@@ -491,9 +532,43 @@ function App() {
         <section className="card auth-card">
           <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
           <div className="auth-success-icon" aria-hidden="true">✓</div>
-          <PageHeading title="Revisa tu correo" subtitle={`Preparamos los siguientes pasos para ${correoAcceso || 'tu dirección de correo'}.`} />
-          <div className="notice notice--success">Este es un estado de demostración. No se envió ningún correo electrónico.</div>
+          <PageHeading title="Revisa tu correo" subtitle="Solicitud de recuperación recibida." />
+          <div className="notice notice--success" role="status">
+            Si existe una cuenta con {correoAcceso || 'ese correo'}, recibirás un enlace para elegir una nueva contraseña.
+          </div>
+          <p className="helper-text">El enlace vence en 30 minutos y solo sirve una vez. Revisa también la carpeta de correo no deseado.</p>
           <button className="button button--primary" onClick={() => irA('inicio-sesion')}>Volver al inicio de sesión</button>
+          <button className="button button--secondary" onClick={() => { setCorreoAcceso(''); irA('recuperar-acceso') }}>Usar otro correo</button>
+        </section>
+      )}
+
+      {vista === 'nueva-contrasena' && (
+        <section className="card auth-card">
+          <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
+          <p className="eyebrow">LABORATORIO / ESCALA</p>
+          <PageHeading title="Elige una nueva contraseña" subtitle="Escríbela dos veces para confirmarla." />
+          {TOKEN_RESTABLECER ? (
+            <form onSubmit={confirmarNuevaContrasena} onInput={limpiarErrorCampo} noValidate>
+              {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
+              <CampoAcceso
+                etiqueta="Nueva contraseña"
+                error={erroresCampo.contrasena}
+                ayuda={`${requisitosContrasena(contrasenaNueva).cumple ? '✓' : '•'} ${TEXTO_REQUISITOS_CONTRASENA}`}
+              >
+                <input type="password" name="contrasena" autoComplete="new-password" placeholder="Mínimo 8 caracteres"
+                  onChange={(event) => setContrasenaNueva(event.target.value)} />
+              </CampoAcceso>
+              <CampoAcceso etiqueta="Confirmar contraseña" error={erroresCampo.confirmacion}>
+                <input type="password" name="confirmacion" autoComplete="new-password" placeholder="Repite la contraseña" />
+              </CampoAcceso>
+              <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
+                {enviandoAcceso ? 'Guardando…' : 'Guardar contraseña'}
+              </button>
+            </form>
+          ) : (
+            <div className="notice notice--error" role="alert">El enlace no es válido. Solicita uno nuevo.</div>
+          )}
+          <button className="text-button auth-link" onClick={() => irA('recuperar-acceso')}>Solicitar otro enlace</button>
         </section>
       )}
 

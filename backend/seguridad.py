@@ -101,6 +101,10 @@ def get_usuario_actual(
     usuario = db.get(Usuario, usuario_id)
     if usuario is None or not usuario.activo:
         raise _no_autorizado("La cuenta no existe o está desactivada.")
+    # Tras restablecer la contraseña, las sesiones abiertas antes quedan cerradas (RF-03)
+    if usuario.contrasena_actualizada is not None and \
+            int(datos.get("iat", 0)) < int(usuario.contrasena_actualizada.timestamp()):
+        raise _no_autorizado("La contraseña cambió. Inicie sesión de nuevo.")
     return usuario
 
 

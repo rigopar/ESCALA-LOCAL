@@ -3,6 +3,7 @@
 Tablas:
   usuarios  -> RF-01, RF-02, RF-25 y RNF-06 / RNF-08
   analisis  -> RF-15 a RF-20 y RNF-09
+  tokens_recuperacion -> RF-03 (restablecer contraseña)
 
 El mismo esquema, en SQL, está en schema.sql (para pegarlo en Supabase).
 Si cambia uno, cambie el otro.
@@ -45,6 +46,8 @@ class Usuario(Base):
     # Bloqueo temporal tras 5 intentos fallidos consecutivos de inicio de sesión (RNF-12)
     intentos_fallidos: Mapped[int] = mapped_column(Integer, server_default="0")
     bloqueado_hasta: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Al restablecer la contraseña, los tokens JWT emitidos antes dejan de valer (RF-03)
+    contrasena_actualizada: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     analisis: Mapped[list["Analisis"]] = relationship(
         back_populates="usuario", cascade="all, delete-orphan", passive_deletes=True
@@ -83,3 +86,23 @@ class Analisis(Base):
 
 # Historial paginado por usuario, del más reciente al más antiguo (RF-17, RNF-03)
 Index("ix_analisis_usuario_fecha", Analisis.usuario_id, Analisis.fecha.desc())
+
+
+class TokenRecuperacion(Base):
+    """Enlace de un solo uso para restablecer la contraseña (RF-03).
+
+    Solo se guarda el hash SHA-256 del token: quien lea la base de datos no puede
+    usar los enlaces que viajan por correo.
+    """
+    __tablename__ = "tokens_recuperacion"
+
+    id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(
+        ForeignKey("usuarios.id", ondelete="CASCADE"), index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expira_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    usado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    fecha_creacion: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

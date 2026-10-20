@@ -15,7 +15,9 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ✅ Listo | GET | `/api/salud` | — | `200` `{estado, base_datos, analizador, modelo_yolo_listo}` | — (siempre 200; el estado de la BD va en `base_datos`) | RNF-05 |
 | ✅ Listo | POST | `/api/auth/registro` | JSON `RegistroEntrada` | `201` `UsuarioPublico` | `409` correo repetido · `422` datos inválidos | RF-01, RNF-06 |
 | ✅ Listo | POST | `/api/auth/login` | JSON `LoginEntrada` | `200` `TokenSalida` | `401` credenciales incorrectas · `403` cuenta desactivada · `429` bloqueado por intentos · `422` | RF-02, RNF-12 |
-| ✅ Listo | GET | `/api/auth/yo` 🔒 | — | `200` `UsuarioPublico` | `401` sin token, token inválido o expirado | RF-02 |
+| ✅ Listo | GET | `/api/auth/yo` 🔒 | — | `200` `UsuarioPublico` | `401` sin token, token inválido, expirado o emitido antes de cambiar la contraseña | RF-02 |
+| ✅ Listo | POST | `/api/auth/recuperar` | JSON `{correo}` | `202` `{detail}` (misma respuesta exista o no la cuenta) | `422` correo inválido | RF-03 |
+| ✅ Listo | POST | `/api/auth/restablecer` | JSON `{token, contrasena}` | `200` `{detail}` | `400` enlace inválido, usado o vencido · `422` contraseña inválida | RF-03 |
 | ✅ Demo | POST | `/api/analizar` | multipart: `fruto` (`jitomate`\|`aguacate`), `imagen` (JPG/PNG/WEBP, máx. 10 MB) | `200` `{porcentaje, nivel, area_total_px, area_danio_px, imagen_resaltada, metodo, fruto}` | `400` fruto o formato inválido · `413` imagen > 10 MB · `422` imagen oscura, borrosa, sin fruto o datos faltantes | RF-06, RF-09, RF-12 |
 | 🕒 Planeado | POST | `/api/analizar` 🔒 | igual que arriba | igual + `id` del análisis guardado | + `401` | RF-15 |
 | 🕒 Planeado | GET | `/api/analisis` 🔒 | query `pagina`, `por_pagina` | `200` `{elementos: [Analisis], total, pagina}` (más reciente primero) | `401` | RF-17, RNF-03 |
@@ -57,6 +59,14 @@ Las rutas planeadas son una propuesta para los siguientes sprints; sus detalles 
   header `Retry-After`). Un login correcto reinicia el contador.
 - **Mensaje único** para correo inexistente y contraseña incorrecta: no revela qué correos están registrados.
 - **El registro siempre crea rol `usuario`.** Un administrador se asigna directamente en la base de datos.
+- **Recuperar contraseña (RF-03):** `POST /api/auth/recuperar` manda por correo un enlace
+  `FRONTEND_URL/?restablecer=<token>`. El enlace vence en `RECUPERACION_MINUTOS` (30), sirve una sola vez
+  y pedir otro invalida el anterior. Se envía como máximo un correo por minuto por cuenta.
+  En la base solo se guarda el hash SHA-256 del token (tabla `tokens_recuperacion`).
+- **Al restablecer la contraseña** se desbloquea la cuenta y se cierran todas las sesiones abiertas antes
+  (los JWT con `iat` anterior al cambio responden `401`).
+- **Correo:** se envía por SMTP (`SMTP_*` en `.env`). Sin `SMTP_HOST` no se envía nada y el contenido
+  del correo, con el enlace, aparece en la consola del servidor (solo para pruebas locales).
 
 ## Ejemplo para el frontend
 

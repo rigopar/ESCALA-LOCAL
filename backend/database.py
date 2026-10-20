@@ -20,7 +20,7 @@ load_dotenv()
 
 log = logging.getLogger("escala.bd")
 
-TABLAS_ESPERADAS = ("usuarios", "analisis")
+TABLAS_ESPERADAS = ("usuarios", "analisis", "tokens_recuperacion")
 HOSTS_LOCALES = {None, "", "localhost", "127.0.0.1", "::1"}
 
 

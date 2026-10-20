@@ -1,5 +1,6 @@
 erDiagram
     usuarios ||--o{ analisis : "realiza"
+    usuarios ||--o{ tokens_recuperacion : "solicita"
 
     usuarios {
         INTEGER id PK "identity"
@@ -11,6 +12,7 @@ erDiagram
         TIMESTAMPTZ fecha_registro "DEFAULT now()"
         INTEGER intentos_fallidos "DEFAULT 0, bloqueo RNF-12"
         TIMESTAMPTZ bloqueado_hasta "opcional"
+        TIMESTAMPTZ contrasena_actualizada "opcional, cierra sesiones"
     }
 
     analisis {
@@ -23,4 +25,13 @@ erDiagram
         TEXT url_imagen_resultado "opcional"
         VARCHAR nota "opcional, RF-16"
         TIMESTAMPTZ fecha "DEFAULT now()"
+    }
+
+    tokens_recuperacion {
+        INTEGER id PK "identity"
+        INTEGER usuario_id FK "ON DELETE CASCADE"
+        VARCHAR token_hash UK "SHA-256 del token"
+        TIMESTAMPTZ expira_en "NOT NULL"
+        TIMESTAMPTZ usado_en "opcional, un solo uso"
+        TIMESTAMPTZ fecha_creacion "DEFAULT now()"
     }

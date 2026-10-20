@@ -1,14 +1,23 @@
-"""Endpoints de autenticación: registro, inicio de sesión y usuario actual (RF-01, RF-02)."""
+"""Endpoints de autenticación: registro, inicio de sesión, usuario actual y
+recuperación de contraseña (RF-01, RF-02, RF-03)."""
+import hashlib
+import html as html_lib
+import os
+import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from correo import enviar_correo
 from database import get_db
-from models import Usuario
-from schemas import Error, LoginEntrada, RegistroEntrada, TokenSalida, UsuarioPublico
+from models import TokenRecuperacion, Usuario
+from schemas import (
+    Error, LoginEntrada, Mensaje, RecuperarEntrada, RegistroEntrada, RestablecerEntrada,
+    TokenSalida, UsuarioPublico,
+)
 from seguridad import (
     HASH_FICTICIO, cifrar_contrasena, crear_token, get_usuario_actual,
     minutos_expiracion, verificar_contrasena,
@@ -125,3 +134,120 @@ def login(datos: LoginEntrada, db: Session = Depends(get_db)):
 def yo(usuario: Usuario = Depends(get_usuario_actual)):
     """Ruta protegida: requiere el token en el botón **Authorize**."""
     return usuario
+
+
+# --- Recuperación de contraseña (RF-03) ---------------------------------------
+
+SEGUNDOS_ENTRE_SOLICITUDES = 60   # evita llenar el buzón de alguien con solicitudes
+RESPUESTA_RECUPERAR = (
+    "Si existe una cuenta con ese correo, recibirás un enlace para restablecer tu contraseña."
+)
+ENLACE_INVALIDO = "El enlace no es válido o ya expiró. Solicita uno nuevo."
+
+
+def minutos_recuperacion() -> int:
+    return int(os.getenv("RECUPERACION_MINUTOS", "30"))
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _correo_recuperacion(usuario: Usuario, enlace: str, minutos: int) -> tuple[str, str, str]:
+    asunto = "Restablece tu contraseña de Escala"
+    texto = (
+        f"Hola, {usuario.nombre}.\n\n"
+        "Recibimos una solicitud para restablecer la contraseña de tu cuenta de Escala.\n"
+        f"Abre este enlace para elegir una nueva (vence en {minutos} minutos y solo sirve una vez):\n\n"
+        f"{enlace}\n\n"
+        "Si no fuiste tú, ignora este correo: tu contraseña no cambiará."
+    )
+    html = (
+        f"<p>Hola, {html_lib.escape(usuario.nombre)}.</p>"
+        "<p>Recibimos una solicitud para restablecer la contraseña de tu cuenta de Escala.</p>"
+        f'<p><a href="{html_lib.escape(enlace)}">Elegir una nueva contraseña</a></p>'
+        f"<p>El enlace vence en {minutos} minutos y solo sirve una vez.</p>"
+        "<p>Si no fuiste tú, ignora este correo: tu contraseña no cambiará.</p>"
+    )
+    return asunto, texto, html
+
+
+@router.post(
+    "/recuperar",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=Mensaje,
+    summary="Solicitar enlace para restablecer la contraseña",
+    responses={422: {"model": Error, "description": "Correo inválido"}},
+)
+def recuperar(datos: RecuperarEntrada, tareas: BackgroundTasks, db: Session = Depends(get_db)):
+    """Envía por correo un enlace de un solo uso. La respuesta es la misma exista o no la
+    cuenta, para no revelar qué correos están registrados."""
+    usuario = _buscar_por_correo(db, datos.correo)
+    if usuario is None or not usuario.activo:
+        return Mensaje(detail=RESPUESTA_RECUPERAR)
+
+    ahora = datetime.now(timezone.utc)
+    reciente = db.scalar(
+        select(TokenRecuperacion.id).where(
+            TokenRecuperacion.usuario_id == usuario.id,
+            TokenRecuperacion.fecha_creacion > ahora - timedelta(seconds=SEGUNDOS_ENTRE_SOLICITUDES),
+        )
+    )
+    if reciente is not None:
+        return Mensaje(detail=RESPUESTA_RECUPERAR)
+
+    # Un enlace nuevo invalida los anteriores
+    db.execute(
+        update(TokenRecuperacion)
+        .where(TokenRecuperacion.usuario_id == usuario.id, TokenRecuperacion.usado_en.is_(None))
+        .values(usado_en=ahora)
+    )
+    token = secrets.token_urlsafe(32)
+    minutos = minutos_recuperacion()
+    db.add(TokenRecuperacion(
+        usuario_id=usuario.id,
+        token_hash=_hash_token(token),
+        expira_en=ahora + timedelta(minutes=minutos),
+    ))
+    db.commit()
+
+    frontend = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    asunto, texto, html = _correo_recuperacion(usuario, f"{frontend}/?restablecer={token}", minutos)
+    # Se envía después de responder: así la respuesta tarda lo mismo exista o no la cuenta
+    tareas.add_task(enviar_correo, usuario.correo, asunto, texto, html)
+    return Mensaje(detail=RESPUESTA_RECUPERAR)
+
+
+@router.post(
+    "/restablecer",
+    response_model=Mensaje,
+    summary="Elegir una nueva contraseña con el enlace del correo",
+    responses={400: {"model": Error, "description": "Enlace inválido, usado o vencido"},
+               422: {"model": Error, "description": "Contraseña inválida"}},
+)
+def restablecer(datos: RestablecerEntrada, db: Session = Depends(get_db)):
+    """Cambia la contraseña, invalida el enlace, desbloquea la cuenta y cierra las sesiones abiertas."""
+    ahora = datetime.now(timezone.utc)
+    registro = db.scalar(
+        select(TokenRecuperacion)
+        .where(TokenRecuperacion.token_hash == _hash_token(datos.token))
+        .with_for_update()   # dos envíos simultáneos del mismo enlace: solo uno gana
+    )
+    if registro is None or registro.usado_en is not None or registro.expira_en <= ahora:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, ENLACE_INVALIDO)
+
+    usuario = db.get(Usuario, registro.usuario_id)
+    if usuario is None or not usuario.activo:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, ENLACE_INVALIDO)
+
+    usuario.contrasena_hash = cifrar_contrasena(datos.contrasena)
+    usuario.contrasena_actualizada = ahora
+    usuario.intentos_fallidos = 0
+    usuario.bloqueado_hasta = None
+    db.execute(
+        update(TokenRecuperacion)
+        .where(TokenRecuperacion.usuario_id == usuario.id, TokenRecuperacion.usado_en.is_(None))
+        .values(usado_en=ahora)
+    )
+    db.commit()
+    return Mensaje(detail="Tu contraseña se actualizó. Ya puedes iniciar sesión.")

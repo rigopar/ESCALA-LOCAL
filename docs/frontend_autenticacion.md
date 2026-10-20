@@ -93,7 +93,16 @@ if (estado === 'verificando') return <p>Cargando…</p>
 <button onClick={() => { cerrarSesion(); irA('inicio-sesion') }}>Cerrar sesión</button>
 ```
 
-## Recuperar acceso
+## Recuperar acceso (RF-03)
 
-El backend todavía **no** tiene recuperación de contraseña (RF-03, siguiente sprint). Por ahora las
-pantallas "Recuperar acceso" y "Revisa tu correo" siguen siendo una simulación.
+Ya funciona de punta a punta en `App.tsx`:
+
+1. **Recupera tu acceso** (`confirmarRecuperacion`, input `correo`) llama a `solicitarRecuperacion(correo)`
+   y pasa a **Revisa tu correo**. La respuesta es la misma exista o no la cuenta.
+2. El correo trae un enlace `http://localhost:5173/?restablecer=<token>`. Al abrirlo, la app muestra
+   **Elige una nueva contraseña** (vista `nueva-contrasena`) y quita el token de la barra de direcciones.
+3. `confirmarNuevaContrasena` (inputs `contrasena` y `confirmacion`) llama a
+   `restablecerContrasena(token, contrasena)`; si sale bien, regresa al login con un aviso verde.
+
+Sin SMTP configurado en `backend/.env`, el correo no se envía: el enlace aparece en la terminal donde
+corre `uvicorn`. Cópialo al navegador para probar.

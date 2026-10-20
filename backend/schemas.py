@@ -22,23 +22,44 @@ def validar_correo(correo: str) -> str:
     return correo
 
 
+def validar_contrasena_nueva(contrasena: str) -> str:
+    """Reglas para una contraseña nueva (registro y restablecimiento)."""
+    # Con acentos o ñ un carácter ocupa más de un byte
+    if len(contrasena.encode("utf-8")) > MAX_BYTES_CONTRASENA:
+        raise ValueError("La contraseña es demasiado larga")
+    # Misma regla que muestra la pantalla de registro
+    if not any(c.isalpha() for c in contrasena) or not any(c.isdigit() for c in contrasena):
+        raise ValueError("La contraseña debe tener al menos una letra y un número")
+    return contrasena
+
+
+ContrasenaNueva = Annotated[str, Field(min_length=8, max_length=72, examples=["Jitomate2026"])]
+
+
 class RegistroEntrada(BaseModel):
     nombre: Nombre = Field(examples=["Ana López"])
     correo: Correo = Field(examples=["ana@ejemplo.com"])
-    contrasena: str = Field(min_length=8, max_length=72, examples=["Jitomate2026"])
+    contrasena: ContrasenaNueva
+
+    _correo = field_validator("correo")(validar_correo)
+    _contrasena = field_validator("contrasena")(validar_contrasena_nueva)
+
+
+class RecuperarEntrada(BaseModel):
+    correo: Correo = Field(examples=["ana@ejemplo.com"])
 
     _correo = field_validator("correo")(validar_correo)
 
-    @field_validator("contrasena")
-    @classmethod
-    def contrasena_cabe_en_bcrypt(cls, contrasena: str) -> str:
-        # Con acentos o ñ un carácter ocupa más de un byte
-        if len(contrasena.encode("utf-8")) > MAX_BYTES_CONTRASENA:
-            raise ValueError("La contraseña es demasiado larga")
-        # Misma regla que muestra la pantalla de registro
-        if not any(c.isalpha() for c in contrasena) or not any(c.isdigit() for c in contrasena):
-            raise ValueError("La contraseña debe tener al menos una letra y un número")
-        return contrasena
+
+class RestablecerEntrada(BaseModel):
+    token: str = Field(min_length=20, max_length=200, description="El token del enlace que llegó por correo")
+    contrasena: ContrasenaNueva
+
+    _contrasena = field_validator("contrasena")(validar_contrasena_nueva)
+
+
+class Mensaje(BaseModel):
+    detail: str
 
 
 class LoginEntrada(BaseModel):

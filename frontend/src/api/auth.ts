@@ -36,3 +36,13 @@ export function iniciarSesion(correo: string, contrasena: string) {
 export function obtenerUsuarioActual(token: string, senal?: AbortSignal) {
   return peticion<Usuario>('/api/auth/yo', { token, senal })
 }
+
+// 202 siempre (exista o no la cuenta) · 422 correo inválido
+export function solicitarRecuperacion(correo: string) {
+  return peticion<{ detail: string }>('/api/auth/recuperar', { metodo: 'POST', cuerpo: { correo } })
+}
+
+// 200 contraseña cambiada · 400 enlace inválido, usado o vencido · 422 contraseña inválida
+export function restablecerContrasena(token: string, contrasena: string) {
+  return peticion<{ detail: string }>('/api/auth/restablecer', { metodo: 'POST', cuerpo: { token, contrasena } })
+}

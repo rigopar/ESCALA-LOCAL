@@ -38,15 +38,7 @@ export function validarRegistro(campos: CamposRegistro): ErroresFormulario<keyof
   const errorCorreo = validarCorreo(campos.correo)
   if (errorCorreo) errores.correo = errorCorreo
 
-  if (!requisitosContrasena(campos.contrasena).cumple) errores.contrasena = TEXTO_REQUISITOS_CONTRASENA
-  else if (new TextEncoder().encode(campos.contrasena).length > MAX_BYTES_CONTRASENA) {
-    errores.contrasena = 'La contraseña es demasiado larga.'
-  }
-
-  if (campos.confirmacion !== campos.contrasena) {
-    errores.confirmacion = 'Las contraseñas no coinciden. Revisa la confirmación.'
-  }
-  return errores
+  return { ...errores, ...validarNuevaContrasena(campos.contrasena, campos.confirmacion) }
 }
 
 export function validarLogin(correo: string, contrasena: string): ErroresFormulario<'correo' | 'contrasena'> {
@@ -54,5 +46,16 @@ export function validarLogin(correo: string, contrasena: string): ErroresFormula
   const errorCorreo = validarCorreo(correo)
   if (errorCorreo) errores.correo = errorCorreo
   if (!contrasena) errores.contrasena = 'Escribe tu contraseña.'
+  return errores
+}
+
+// Contraseña nueva + confirmación (registro y restablecer contraseña)
+export function validarNuevaContrasena(contrasena: string, confirmacion: string): ErroresFormulario<'contrasena' | 'confirmacion'> {
+  const errores: ErroresFormulario<'contrasena' | 'confirmacion'> = {}
+  if (!requisitosContrasena(contrasena).cumple) errores.contrasena = TEXTO_REQUISITOS_CONTRASENA
+  else if (new TextEncoder().encode(contrasena).length > MAX_BYTES_CONTRASENA) {
+    errores.contrasena = 'La contraseña es demasiado larga.'
+  }
+  if (confirmacion !== contrasena) errores.confirmacion = 'Las contraseñas no coinciden. Revisa la confirmación.'
   return errores
 }

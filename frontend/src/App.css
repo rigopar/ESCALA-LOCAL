@@ -462,5 +462,7 @@ label.button { cursor: pointer; }
   .page-content--confirmar-eliminacion > .confirmation-card { grid-column: 1 / -1; }
 
   .app-shell--auth { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; padding: 24px; }
+  .app-shell--auth .workspace { width: 100%; }
+  .app-shell--auth .page-content { display: grid; justify-items: center; }
   .auth-card { width: min(100%, 500px); margin: 0; padding: 34px; }
 }
