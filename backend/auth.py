@@ -32,6 +32,32 @@ CORREO_REPETIDO = "Ya existe una cuenta con ese correo."
 CREDENCIALES_INCORRECTAS = "Correo o contraseña incorrectos."
 
 
+def _url_frontend() -> str:
+    return os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+
+
+def _correo_bienvenida(usuario: Usuario) -> tuple[str, str, str]:
+    enlace = _url_frontend()
+    asunto = "Bienvenido a Escala"
+    texto = (
+        f"Hola, {usuario.nombre}.\n\n"
+        "¡Bienvenido a Escala! Tu cuenta quedó registrada con este correo.\n"
+        "Ya puedes iniciar sesión y analizar el daño superficial de tus jitomates y aguacates:\n\n"
+        f"{enlace}\n\n"
+        "Si no creaste esta cuenta, ignora este correo o usa \"¿Olvidaste tu contraseña?\" "
+        "en la pantalla de inicio de sesión para tomar el control de ella."
+    )
+    html = (
+        f"<p>Hola, {html_lib.escape(usuario.nombre)}.</p>"
+        "<p><strong>¡Bienvenido a Escala!</strong> Tu cuenta quedó registrada con este correo.</p>"
+        "<p>Ya puedes iniciar sesión y analizar el daño superficial de tus jitomates y aguacates.</p>"
+        f'<p><a href="{html_lib.escape(enlace)}">Ir a Escala</a></p>'
+        "<p>Si no creaste esta cuenta, ignora este correo o usa «¿Olvidaste tu contraseña?» "
+        "en la pantalla de inicio de sesión para tomar el control de ella.</p>"
+    )
+    return asunto, texto, html
+
+
 def _buscar_por_correo(db: Session, correo: str) -> Usuario | None:
     return db.scalar(select(Usuario).where(func.lower(Usuario.correo) == correo))
 
@@ -52,8 +78,9 @@ def _bloqueado(minutos: int) -> HTTPException:
     responses={409: {"model": Error, "description": "Correo repetido"},
                422: {"model": Error, "description": "Datos inválidos"}},
 )
-def registro(datos: RegistroEntrada, db: Session = Depends(get_db)):
-    """Crea una cuenta con rol `usuario`. La contraseña se guarda cifrada con bcrypt."""
+def registro(datos: RegistroEntrada, tareas: BackgroundTasks, db: Session = Depends(get_db)):
+    """Crea una cuenta con rol `usuario`. La contraseña se guarda cifrada con bcrypt
+    y se envía un correo de bienvenida."""
     if _buscar_por_correo(db, datos.correo) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, CORREO_REPETIDO)
 
@@ -69,6 +96,8 @@ def registro(datos: RegistroEntrada, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, CORREO_REPETIDO)
     db.refresh(usuario)
+    # Se envía después de responder: el registro no espera al servidor de correo
+    tareas.add_task(enviar_correo, usuario.correo, *_correo_bienvenida(usuario))
     return usuario
 
 
@@ -211,8 +240,7 @@ def recuperar(datos: RecuperarEntrada, tareas: BackgroundTasks, db: Session = De
     ))
     db.commit()
 
-    frontend = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
-    asunto, texto, html = _correo_recuperacion(usuario, f"{frontend}/?restablecer={token}", minutos)
+    asunto, texto, html = _correo_recuperacion(usuario, f"{_url_frontend()}/?restablecer={token}", minutos)
     # Se envía después de responder: así la respuesta tarda lo mismo exista o no la cuenta
     tareas.add_task(enviar_correo, usuario.correo, asunto, texto, html)
     return Mensaje(detail=RESPUESTA_RECUPERAR)

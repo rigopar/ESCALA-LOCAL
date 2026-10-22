@@ -13,7 +13,7 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | Estado | Método | Ruta | Entrada | Salida (éxito) | Errores | Req. |
 |---|---|---|---|---|---|---|
 | ✅ Listo | GET | `/api/salud` | — | `200` `{estado, base_datos, analizador, modelo_yolo_listo}` | — (siempre 200; el estado de la BD va en `base_datos`) | RNF-05 |
-| ✅ Listo | POST | `/api/auth/registro` | JSON `RegistroEntrada` | `201` `UsuarioPublico` | `409` correo repetido · `422` datos inválidos | RF-01, RNF-06 |
+| ✅ Listo | POST | `/api/auth/registro` | JSON `RegistroEntrada` | `201` `UsuarioPublico` (y envía un correo de bienvenida) | `409` correo repetido · `422` datos inválidos | RF-01, RNF-06 |
 | ✅ Listo | POST | `/api/auth/login` | JSON `LoginEntrada` | `200` `TokenSalida` | `401` credenciales incorrectas · `403` cuenta desactivada · `429` bloqueado por intentos · `422` | RF-02, RNF-12 |
 | ✅ Listo | GET | `/api/auth/yo` 🔒 | — | `200` `UsuarioPublico` | `401` sin token, token inválido, expirado o emitido antes de cambiar la contraseña | RF-02 |
 | ✅ Listo | POST | `/api/auth/recuperar` | JSON `{correo}` | `202` `{detail}` (misma respuesta exista o no la cuenta) | `422` correo inválido | RF-03 |
@@ -65,6 +65,8 @@ Las rutas planeadas son una propuesta para los siguientes sprints; sus detalles 
   En la base solo se guarda el hash SHA-256 del token (tabla `tokens_recuperacion`).
 - **Al restablecer la contraseña** se desbloquea la cuenta y se cierran todas las sesiones abiertas antes
   (los JWT con `iat` anterior al cambio responden `401`).
+- **Correo de bienvenida:** al registrarse, el usuario recibe "Bienvenido a Escala" con un enlace a la app.
+  Se envía después de responder, así que un servidor de correo lento no retrasa el registro.
 - **Correo:** se envía por SMTP (`SMTP_*` en `.env`). Sin `SMTP_HOST` no se envía nada y el contenido
   del correo, con el enlace, aparece en la consola del servidor (solo para pruebas locales).
 
