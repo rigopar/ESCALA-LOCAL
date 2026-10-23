@@ -1,0 +1,8 @@
+# Archivos que no hace falta subir a Vercel (la API solo necesita main.py y requirements.txt).
+datasets/
+runs/
+models/*.pt
+__pycache__/
+train_yolo_seg.py
+requirements-yolo.txt
+YOLO_SEGMENTATION.md
