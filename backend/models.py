@@ -13,8 +13,9 @@ from decimal import Decimal
 
 from sqlalchemy import (
     Boolean, CheckConstraint, DateTime, ForeignKey, Identity, Index,
-    Integer, Numeric, String, Text, func,
+    Integer, Numeric, SmallInteger, String, Text, UniqueConstraint, func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -82,10 +83,98 @@ class Analisis(Base):
     )
 
     usuario: Mapped["Usuario"] = relationship(back_populates="analisis")
+    detalle: Mapped["AnalisisDetalle | None"] = relationship(
+        back_populates="analisis", cascade="all, delete-orphan", uselist=False
+    )
+    vistas: Mapped[list["AnalisisVista"]] = relationship(
+        back_populates="analisis", cascade="all, delete-orphan"
+    )
 
 
 # Historial paginado por usuario, del más reciente al más antiguo (RF-17, RNF-03)
 Index("ix_analisis_usuario_fecha", Analisis.usuario_id, Analisis.fecha.desc())
+
+
+class AnalisisDetalle(Base):
+    __tablename__ = "analisis_detalles"
+    __table_args__ = (
+        CheckConstraint(
+            "tipo_tejido IN ('exterior', 'cascara', 'pulpa')",
+            name="ck_analisis_detalles_tipo_tejido",
+        ),
+        CheckConstraint("grado BETWEEN 0 AND 5", name="ck_analisis_detalles_grado"),
+        CheckConstraint("area_total_px > 0", name="ck_analisis_detalles_area_total"),
+        CheckConstraint(
+            "area_danio_px BETWEEN 0 AND area_total_px",
+            name="ck_analisis_detalles_area_danio",
+        ),
+        CheckConstraint(
+            "metodo IN ('opencv', 'yolo-seg')",
+            name="ck_analisis_detalles_metodo",
+        ),
+    )
+
+    analisis_id: Mapped[int] = mapped_column(
+        ForeignKey("analisis.id", ondelete="CASCADE"), primary_key=True
+    )
+    tipo_tejido: Mapped[str] = mapped_column(String(20))
+    grado: Mapped[int] = mapped_column(SmallInteger)
+    area_total_px: Mapped[int] = mapped_column(Integer)
+    area_danio_px: Mapped[int] = mapped_column(Integer)
+    area_total_cm2: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    area_danio_cm2: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    tamano_ancho_cm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    tamano_alto_cm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    calibracion_disponible: Mapped[bool] = mapped_column(Boolean)
+    calibracion_cm: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    calibracion_px: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    metodo: Mapped[str] = mapped_column(String(20))
+    posible_duplicado: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    vistas_contadas: Mapped[list[int]] = mapped_column(JSONB)
+    analisis: Mapped["Analisis"] = relationship(back_populates="detalle")
+
+
+class AnalisisVista(Base):
+    __tablename__ = "analisis_vistas"
+    __table_args__ = (
+        UniqueConstraint("analisis_id", "orden", name="ux_analisis_vistas_orden"),
+        CheckConstraint("orden BETWEEN 0 AND 1", name="ck_analisis_vistas_orden"),
+        CheckConstraint("area_total_px > 0", name="ck_analisis_vistas_area_total"),
+        CheckConstraint(
+            "area_danio_px BETWEEN 0 AND area_total_px",
+            name="ck_analisis_vistas_area_danio",
+        ),
+        CheckConstraint("ancho_px > 0", name="ck_analisis_vistas_ancho"),
+        CheckConstraint("alto_px > 0", name="ck_analisis_vistas_alto"),
+        CheckConstraint(
+            "ancho_fruto_px BETWEEN 1 AND ancho_px",
+            name="ck_analisis_vistas_ancho_fruto",
+        ),
+        CheckConstraint(
+            "alto_fruto_px BETWEEN 1 AND alto_px",
+            name="ck_analisis_vistas_alto_fruto",
+        ),
+        CheckConstraint("escala_imagen > 0", name="ck_analisis_vistas_escala"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    analisis_id: Mapped[int] = mapped_column(
+        ForeignKey("analisis.id", ondelete="CASCADE")
+    )
+    orden: Mapped[int] = mapped_column(SmallInteger)
+    contada: Mapped[bool] = mapped_column(Boolean)
+    original_path: Mapped[str] = mapped_column(Text)
+    resaltada_path: Mapped[str] = mapped_column(Text)
+    mascara_fruto_path: Mapped[str] = mapped_column(Text)
+    mascara_danio_path: Mapped[str] = mapped_column(Text)
+    area_total_px: Mapped[int] = mapped_column(Integer)
+    area_danio_px: Mapped[int] = mapped_column(Integer)
+    ancho_px: Mapped[int] = mapped_column(Integer)
+    alto_px: Mapped[int] = mapped_column(Integer)
+    ancho_fruto_px: Mapped[int] = mapped_column(Integer)
+    alto_fruto_px: Mapped[int] = mapped_column(Integer)
+    escala_imagen: Mapped[Decimal] = mapped_column(Numeric(10, 7))
+    analisis: Mapped["Analisis"] = relationship(back_populates="vistas")
 
 
 class TokenRecuperacion(Base):

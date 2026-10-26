@@ -18,13 +18,33 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ✅ Listo | GET | `/api/auth/yo` 🔒 | — | `200` `UsuarioPublico` | `401` sin token, token inválido, expirado o emitido antes de cambiar la contraseña | RF-02 |
 | ✅ Listo | POST | `/api/auth/recuperar` | JSON `{correo}` | `202` `{detail}` (misma respuesta exista o no la cuenta) | `422` correo inválido | RF-03 |
 | ✅ Listo | POST | `/api/auth/restablecer` | JSON `{token, contrasena}` | `200` `{detail}` | `400` enlace inválido, usado o vencido · `422` contraseña inválida | RF-03 |
-| ✅ Demo | POST | `/api/analizar` | multipart: `fruto` (`jitomate`\|`aguacate`), `imagen` (JPG/PNG/WEBP, máx. 10 MB) | `200` `{porcentaje, nivel, area_total_px, area_danio_px, imagen_resaltada, metodo, fruto}` | `400` fruto o formato inválido · `413` imagen > 10 MB · `422` imagen oscura, borrosa, sin fruto o datos faltantes | RF-06, RF-09, RF-12 |
-| 🕒 Planeado | POST | `/api/analizar` 🔒 | igual que arriba | igual + `id` del análisis guardado | + `401` | RF-15 |
-| 🕒 Planeado | GET | `/api/analisis` 🔒 | query `pagina`, `por_pagina` | `200` `{elementos: [Analisis], total, pagina}` (más reciente primero) | `401` | RF-17, RNF-03 |
-| 🕒 Planeado | GET | `/api/analisis/{id}` 🔒 | — | `200` `Analisis` | `401` · `404` no existe o es de otro usuario | RF-17 |
-| 🕒 Planeado | PATCH | `/api/analisis/{id}` 🔒 | JSON `{nota}` (máx. 500) | `200` `Analisis` | `401` · `404` · `422` | RF-16 |
+| ✅ Listo | POST | `/api/analizar` | multipart: `fruto`, `tipo_tejido`, 1 archivo `imagenes` para aguacate/pulpa o 2 para jitomate y aguacate/cáscara (JPG/PNG/WEBP, máx. 10 MB c/u); opcional `calibraciones_json` con `{cm,px}` por foto | `200` porcentaje, grado, áreas en píxeles y (si todas las vistas contadas están calibradas) cm², tamaño estimado, escala por vista, máscaras y método | `400` fruto/tejido/cantidad/calibración/formato inválidos · `413` archivo > 10 MB · `422` imagen oscura, borrosa o sin fruto · `503` modelo YOLO-seg no disponible | RF-06, RF-09, RF-12 |
+| ✅ Listo | GET | `/api/analisis` 🔒 | query `pagina`, `por_pagina` | `200` `{elementos, total, pagina}` con resúmenes del usuario actual (sin firmar imágenes hasta abrir un análisis) | `401` | RF-17 |
+| ✅ Listo | GET | `/api/analisis/{id}` 🔒 | — | `200` análisis y enlaces firmados temporales de su usuario | `401` · `404` no existe o es de otro usuario | RF-17 |
+| ✅ Listo | POST | `/api/analisis` 🔒 | multipart `fruto`, `tipo_tejido`, `resultado_json` (máx. 40 MiB), `imagenes` (máx. 10 MiB c/u) | `201` análisis guardado con metadatos e imágenes privadas | `400`/`413`/`422` validación · `401` · `503` Storage no configurado | RF-15 |
+| ✅ Listo | PATCH | `/api/analisis/{id}` 🔒 | multipart igual a POST | `200` resultado actualizado; sustituye de forma segura fotos y máscaras anteriores | `401` · `404` · `400`/`413`/`422` · `503` Storage | RF-16 |
+| ✅ Listo | DELETE | `/api/analisis/{id}` 🔒 | — | `204`; elimina registro y objetos privados asociados | `401` · `404` · `503` Storage | RF-17 |
 
-Las rutas planeadas son una propuesta para los siguientes sprints; sus detalles pueden cambiar.
+`/api/analizar` acepta también el campo antiguo `imagen` por compatibilidad.
+Las rutas de historial usan el esquema aditivo de `backend/storage_analysis.sql`
+y el bucket privado `escala-analisis`; requieren configurar
+`SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` en el backend. Los enlaces de
+descarga son firmados y de corta duración.
+Las escalas privadas por vista se guardan como PNG en el bucket existente, por
+lo que no requieren ampliar su lista de tipos MIME ni cambiar tablas.
+
+En aguacate se debe elegir `tipo_tejido=cascara` o `pulpa`; jitomate solo admite
+`exterior`. Para calibrar cada toma, `calibraciones_json` es una lista con un
+objeto `{ "cm": longitud_conocida, "px": longitud_en_la_foto }` por vista; ambos
+valores deben ser positivos o ambos `null`. Las medidas físicas solo se informan
+si todas las vistas contadas tienen calibración. La referencia debe estar en el
+mismo plano visible que el fruto; una distancia aproximada de cámara, por sí
+sola, no determina una escala física. Las escalas por vista se conservan como
+objetos JSON privados en Storage, sin modificar el esquema de la base de datos.
+El porcentaje conjunto se calcula con la suma de píxeles dañados dividida entre
+la suma de píxeles segmentados del fruto; no reconstruye una superficie 3D ni
+elimina geométricamente zonas superpuestas. El grado se calcula sobre el
+porcentaje con los límites 0, 1–10, 11–25, 26–50, 51–75 y 76–100%.
 
 ## Esquemas
 
@@ -67,8 +87,8 @@ Las rutas planeadas son una propuesta para los siguientes sprints; sus detalles 
   (los JWT con `iat` anterior al cambio responden `401`).
 - **Correo de bienvenida:** al registrarse, el usuario recibe "Bienvenido a Escala" con un enlace a la app.
   Se envía después de responder, así que un servidor de correo lento no retrasa el registro.
-- **Correo:** se envía por SMTP (`SMTP_*` en `.env`). Sin `SMTP_HOST` no se envía nada y el contenido
-  del correo, con el enlace, aparece en la consola del servidor (solo para pruebas locales).
+- **Correo:** se envía por SMTP (`SMTP_*` en `.env`). Sin `SMTP_HOST` no se envía
+  nada; los registros no incluyen el cuerpo del correo, enlace ni token.
 
 ## Ejemplo para el frontend
 

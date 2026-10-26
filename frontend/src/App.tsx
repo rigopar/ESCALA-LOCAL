@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent, type ReactNode } from 'react'
 import { restablecerContrasena, solicitarRecuperacion } from './api/auth'
 import { ErrorApi } from './api/cliente'
 import { useAuth } from './auth/contexto'
@@ -13,6 +13,7 @@ const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 const APP_NOW = Date.now()
 
 type Fruto = 'jitomate' | 'aguacate'
+type Tejido = 'exterior' | 'cascara' | 'pulpa'
 type Nivel = 'sano' | 'leve' | 'moderado' | 'severo'
 type Vista =
   | 'inicio'
@@ -37,20 +38,49 @@ type Vista =
   | 'recuperar-acceso'
   | 'revisa-correo'
   | 'nueva-contrasena'
+  | 'editor'
 
+type VistaAnalisis = {
+  porcentaje: number
+  area_total_px: number
+  area_danio_px: number
+  ancho_px: number
+  alto_px: number
+  ancho_fruto_px: number
+  alto_fruto_px: number
+  escala_imagen: number
+  cm_por_px: number | null
+  mascara_fruto: string
+  mascara_danio: string
+  imagen_resaltada: string
+}
 type Resultado = {
   porcentaje: number
   nivel: Nivel
+  grado: number
   imagen_resaltada: string
   metodo?: 'opencv' | 'yolo-seg'
   area_total_px?: number
   area_danio_px?: number
+  area_total_cm2: number | null
+  area_danio_cm2: number | null
+  tamano_ancho_cm: number | null
+  tamano_alto_cm: number | null
+  calibracion_disponible: boolean
+  calibracion_cm: number | null
+  calibracion_px: number | null
+  posible_duplicado: boolean
+  vistas_contadas: number[]
+  vistas: VistaAnalisis[]
+  frutoAnalizado: Fruto
+  tipoTejido: Tejido
   fruto?: Fruto
   fecha?: string
 }
 
 type Registro = {
   id: string
+  serverId?: number
   fruto: Fruto
   porcentaje: number
   nivel: Nivel
@@ -60,16 +90,186 @@ type Registro = {
   metodo?: 'opencv' | 'yolo-seg'
   demo?: boolean
   fechaMs?: number
+  ownerId?: number
+  tipoTejido?: Tejido
+  grado?: number
+  areaTotalCm2?: number | null
+  areaDanioCm2?: number | null
+  tamanoAnchoCm?: number | null
+  tamanoAltoCm?: number | null
+  calibracionDisponible?: boolean
+  fotos?: string[]
+  resultadoCompleto?: Resultado
 }
 
-const MUESTRAS: Registro[] = [
-  { id: 'ESC-20261010-006', fruto: 'jitomate', porcentaje: 12.4, nivel: 'moderado', fecha: '10 oct 2026 · 10:42', fechaMs: Date.UTC(2026, 9, 10, 10, 42), demo: true },
-  { id: 'ESC-20261009-005', fruto: 'aguacate', porcentaje: 4.8, nivel: 'sano', fecha: '09 oct 2026 · 16:20', fechaMs: Date.UTC(2026, 9, 9, 16, 20), demo: true },
-  { id: 'ESC-20261009-004', fruto: 'jitomate', porcentaje: 8.6, nivel: 'leve', fecha: '09 oct 2026 · 11:05', fechaMs: Date.UTC(2026, 9, 9, 11, 5), demo: true },
-  { id: 'ESC-20261008-003', fruto: 'aguacate', porcentaje: 15, nivel: 'moderado', fecha: '08 oct 2026 · 14:30', fechaMs: Date.UTC(2026, 9, 8, 14, 30), demo: true },
-  { id: 'ESC-20261008-002', fruto: 'jitomate', porcentaje: 18.6, nivel: 'severo', fecha: '08 oct 2026 · 12:15', fechaMs: Date.UTC(2026, 9, 8, 12, 15), demo: true },
-  { id: 'ESC-20261001-001', fruto: 'aguacate', porcentaje: 12.6, nivel: 'moderado', fecha: '01 oct 2026 · 09:20', fechaMs: Date.UTC(2026, 9, 1, 9, 20), demo: true },
-]
+const SIN_REGISTROS: Registro[] = []
+const DB_NAME = 'escala-analisis'
+const STORE_NAME = 'historial'
+
+function registroEnCacheLocal(registro: Registro) {
+  return Boolean(
+    registro.resultadoCompleto
+    && registro.fotos?.length
+    && registro.fotos.every((foto) => foto.startsWith('data:')),
+  )
+}
+
+function clasificarGrado(porcentaje: number) {
+  const valor = Math.round(Math.min(100, Math.max(0, porcentaje)) * 100) / 100
+  if (valor === 0) return 0
+  if (valor <= 10) return 1
+  if (valor <= 25) return 2
+  if (valor <= 50) return 3
+  if (valor <= 75) return 4
+  return 5
+}
+
+function nivelDesdeGrado(grado: number): Nivel {
+  if (grado === 0) return 'sano'
+  if (grado <= 2) return 'leve'
+  if (grado === 3) return 'moderado'
+  return 'severo'
+}
+
+function abrirHistorial(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 1)
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(STORE_NAME)) {
+        request.result.createObjectStore(STORE_NAME, { keyPath: 'id' })
+      }
+    }
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error ?? new Error('No se pudo abrir el historial local.'))
+  })
+}
+
+async function leerHistorialLocal(ownerId: number): Promise<Registro[]> {
+  const db = await abrirHistorial()
+  const registros = await new Promise<Registro[]>((resolve, reject) => {
+    const request = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll()
+    request.onsuccess = () => resolve(
+      (request.result as Registro[])
+        .filter((registro) => registro.ownerId === ownerId)
+        .sort((a, b) => (b.fechaMs ?? 0) - (a.fechaMs ?? 0)),
+    )
+    request.onerror = () => reject(request.error ?? new Error('No se pudo leer el historial local.'))
+  })
+  db.close()
+  return registros
+}
+
+async function guardarHistorialLocal(registro: Registro): Promise<void> {
+  const db = await abrirHistorial()
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(STORE_NAME, 'readwrite')
+    transaction.objectStore(STORE_NAME).put(registro)
+    transaction.oncomplete = () => resolve()
+    transaction.onerror = () => reject(transaction.error ?? new Error('No se pudo guardar el análisis.'))
+    transaction.onabort = () => reject(transaction.error ?? new Error('Se canceló el guardado del análisis.'))
+  })
+  db.close()
+}
+
+async function eliminarHistorialLocal(id: string): Promise<void> {
+  const db = await abrirHistorial()
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(STORE_NAME, 'readwrite')
+    transaction.objectStore(STORE_NAME).delete(id)
+    transaction.oncomplete = () => resolve()
+    transaction.onerror = () => reject(transaction.error ?? new Error('No se pudo eliminar el análisis.'))
+    transaction.onabort = () => reject(transaction.error ?? new Error('Se canceló la eliminación del análisis.'))
+  })
+  db.close()
+}
+
+function archivoComoDataUrl(archivo: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const lector = new FileReader()
+    lector.onload = () => typeof lector.result === 'string'
+      ? resolve(lector.result)
+      : reject(new Error('No se pudo leer la imagen seleccionada.'))
+    lector.onerror = () => reject(lector.error ?? new Error('No se pudo leer la imagen seleccionada.'))
+    lector.readAsDataURL(archivo)
+  })
+}
+
+function cargarImagen(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const imagen = new Image()
+    imagen.onload = () => resolve(imagen)
+    imagen.onerror = () => reject(new Error('No se pudo abrir la imagen del análisis.'))
+    imagen.src = url
+  })
+}
+
+async function resaltarMascara(
+  originalUrl: string,
+  mascaraDanio: HTMLCanvasElement,
+  mascaraFruto?: HTMLCanvasElement,
+): Promise<string> {
+  const original = await cargarImagen(originalUrl)
+  const resultado = document.createElement('canvas')
+  resultado.width = mascaraDanio.width
+  resultado.height = mascaraDanio.height
+  const contexto = resultado.getContext('2d')
+  if (!contexto) throw new Error('No se pudo preparar la imagen resaltada.')
+  contexto.drawImage(original, 0, 0, resultado.width, resultado.height)
+  const mask = mascaraDanio.getContext('2d')?.getImageData(0, 0, mascaraDanio.width, mascaraDanio.height)
+  if (!mask) throw new Error('No se pudo leer la máscara editada.')
+  const overlay = contexto.createImageData(mascaraDanio.width, mascaraDanio.height)
+  for (let i = 0; i < mask.data.length; i += 4) {
+    overlay.data[i] = 255
+    overlay.data[i + 1] = 0
+    overlay.data[i + 2] = 0
+    overlay.data[i + 3] = mask.data[i + 3]
+  }
+  const capa = document.createElement('canvas')
+  capa.width = mascaraDanio.width
+  capa.height = mascaraDanio.height
+  const contextoCapa = capa.getContext('2d')
+  if (!contextoCapa) throw new Error('No se pudo preparar la máscara editada.')
+  contextoCapa.putImageData(overlay, 0, 0)
+  contexto.globalAlpha = 0.5
+  contexto.drawImage(capa, 0, 0)
+  contexto.globalAlpha = 1
+  if (mascaraFruto) {
+    const fruto = mascaraFruto.getContext('2d')?.getImageData(0, 0, mascaraFruto.width, mascaraFruto.height)
+    if (!fruto) throw new Error('No se pudo leer el contorno del fruto.')
+    const contorno = contexto.createImageData(mascaraFruto.width, mascaraFruto.height)
+    for (let y = 0; y < mascaraFruto.height; y += 1) {
+      for (let x = 0; x < mascaraFruto.width; x += 1) {
+        const indice = (y * mascaraFruto.width + x) * 4
+        if (fruto.data[indice] <= 127 || fruto.data[indice + 3] <= 127) continue
+        const borde = x === 0 || y === 0 || x === mascaraFruto.width - 1 || y === mascaraFruto.height - 1
+          || fruto.data[indice - 4] <= 127 || fruto.data[indice + 4] <= 127
+          || fruto.data[indice - mascaraFruto.width * 4] <= 127 || fruto.data[indice + mascaraFruto.width * 4] <= 127
+        if (borde) {
+          contorno.data[indice] = 26
+          contorno.data[indice + 1] = 202
+          contorno.data[indice + 2] = 122
+          contorno.data[indice + 3] = 255
+        }
+      }
+    }
+    contexto.putImageData(contorno, 0, 0)
+  }
+  return resultado.toDataURL('image/png')
+}
+
+function dataUrlComoArchivo(dataUrl: string, indice: number): File {
+  const [cabecera, contenido] = dataUrl.split(',')
+  const tipo = cabecera.match(/data:(.*?);/)?.[1] ?? 'image/jpeg'
+  const extension = tipo === 'image/png' ? 'png' : tipo === 'image/webp' ? 'webp' : 'jpg'
+  return new File([Uint8Array.from(atob(contenido), (caracter) => caracter.charCodeAt(0))], `vista-${indice + 1}.${extension}`, { type: tipo })
+}
+
+async function imagenComoDataUrl(url: string): Promise<string> {
+  if (url.startsWith('data:')) return url
+  const respuesta = await fetch(url)
+  if (!respuesta.ok) throw new Error('No se pudo descargar una imagen privada del análisis.')
+  return archivoComoDataUrl(new File([await respuesta.blob()], 'imagen', { type: respuesta.headers.get('content-type') ?? 'image/png' }))
+}
 
 const NIVEL_TEXTO: Record<Nivel, string> = {
   sano: 'Sano',
@@ -105,8 +305,32 @@ function Fruta({ fruto, src, alt }: { fruto: Fruto; src?: string; alt: string })
   )
 }
 
+function FotoEditable({
+  fruto,
+  src,
+  alt,
+  etiqueta,
+  onRemove,
+}: {
+  fruto: Fruto
+  src: string
+  alt: string
+  etiqueta: string
+  onRemove: () => void
+}) {
+  return (
+    <div className="photo-tile">
+      <p className="photo-tile__label">{etiqueta}</p>
+      <div className="photo-tile__image">
+        <Fruta fruto={fruto} src={src} alt={alt} />
+        <button className="photo-remove" type="button" onClick={onRemove} aria-label={`Quitar ${etiqueta}`} title={`Quitar ${etiqueta}`}>×</button>
+      </div>
+    </div>
+  )
+}
+
 function App() {
-  const { estado: estadoSesion, usuario, iniciarSesion, registrar, cerrarSesion } = useAuth()
+  const { estado: estadoSesion, usuario, iniciarSesion, registrar, cerrarSesion, peticionConSesion } = useAuth()
   const [vistaElegida, setVista] = useState<Vista>(TOKEN_RESTABLECER ? 'nueva-contrasena' : 'inicio')
   // Sin sesión solo se pueden ver las pantallas de acceso
   const vista: Vista = estadoSesion === 'anonimo' && !VISTAS_ACCESO.includes(vistaElegida)
@@ -119,11 +343,44 @@ function App() {
   // Aviso verde en la pantalla de inicio de sesión (por ejemplo, tras cambiar la contraseña)
   const [avisoAcceso, setAvisoAcceso] = useState('')
   const [fruto, setFruto] = useState<Fruto>('jitomate')
-  const [archivo, setArchivo] = useState<File | null>(null)
+  const [tejido, setTejido] = useState<Tejido>('exterior')
   const [vistaPrevia, setVistaPrevia] = useState<string | null>(null)
+  const [archivos, setArchivos] = useState<File[]>([])
+  const [vistasPrevias, setVistasPrevias] = useState<string[]>([])
+  const [calibraciones, setCalibraciones] = useState<{ cm: string; px: string }[]>([
+    { cm: '', px: '' },
+    { cm: '', px: '' },
+  ])
   const [resultado, setResultado] = useState<Resultado | null>(null)
-  const [registros, setRegistros] = useState<Registro[]>(MUESTRAS)
-  const [registroSeleccionado, setRegistroSeleccionado] = useState<string>(MUESTRAS[0].id)
+  const [historialLocal, setHistorialLocal] = useState<{ ownerId: number; items: Registro[] } | null>(null)
+  const registros = historialLocal && historialLocal.ownerId === usuario?.id ? historialLocal.items : SIN_REGISTROS
+  const setRegistros = (actualizar: Registro[] | ((actuales: Registro[]) => Registro[])) => {
+    if (!usuario) return
+    setHistorialLocal((actual) => {
+      const registrosActuales = actual?.ownerId === usuario.id ? actual.items : []
+      return {
+        ownerId: usuario.id,
+        items: typeof actualizar === 'function' ? actualizar(registrosActuales) : actualizar,
+      }
+    })
+  }
+  const [registroSeleccionado, setRegistroSeleccionado] = useState('')
+  const [registroEnEdicion, setRegistroEnEdicion] = useState<string | null>(null)
+  const [vistaEditor, setVistaEditor] = useState(0)
+  const [objetivoEditor, setObjetivoEditor] = useState<'danio' | 'fruto'>('danio')
+  const [herramientaEditor, setHerramientaEditor] = useState<'pincel' | 'borrador'>('pincel')
+  const [tamanoPincel, setTamanoPincel] = useState(18)
+  const [zoomEditor, setZoomEditor] = useState(100)
+  const [historialMascara, setHistorialMascara] = useState<string[]>([])
+  const [posicionMascara, setPosicionMascara] = useState(0)
+  const [confirmacionEdicion, setConfirmacionEdicion] = useState<Resultado | null>(null)
+  const [confirmacionDuplicado, setConfirmacionDuplicado] = useState(false)
+  const [confirmacionVistas, setConfirmacionVistas] = useState(false)
+  const [avisoAnalisis, setAvisoAnalisis] = useState('')
+  const canvasEditor = useRef<HTMLCanvasElement>(null)
+  const canvasContorno = useRef<HTMLCanvasElement>(null)
+  const mascaraRecorteDanio = useRef<HTMLCanvasElement | null>(null)
+  const trazoActivo = useRef(false)
   const [filtroFruto, setFiltroFruto] = useState<'todos' | Fruto>('todos')
   const [filtroFecha, setFiltroFecha] = useState<'todos' | '7' | '30'>('todos')
   const [paginaHistorial, setPaginaHistorial] = useState(0)
@@ -133,6 +390,128 @@ function App() {
   const [exportInfo, setExportInfo] = useState<{ nombre: string; cantidad: number } | null>(null)
   const [correoAcceso, setCorreoAcceso] = useState('')
 
+  const usuarioId = usuario?.id
+  useEffect(() => {
+    if (usuarioId === undefined) return
+    let activo = true
+    const controlador = new AbortController()
+    leerHistorialLocal(usuarioId).then(async (locales) => {
+      let remotos: Registro[] = []
+      try {
+        const primeraPagina = await peticionConSesion<{ elementos: Registro[], total: number }>('/api/analisis?pagina=1&por_pagina=100', { senal: controlador.signal })
+        remotos = primeraPagina.elementos
+        const paginas = Math.ceil(primeraPagina.total / 100)
+        for (let pagina = 2; pagina <= paginas; pagina += 1) {
+          const respuesta = await peticionConSesion<{ elementos: Registro[] }>(`/api/analisis?pagina=${pagina}&por_pagina=100`, { senal: controlador.signal })
+          remotos.push(...respuesta.elementos)
+        }
+      } catch (error) {
+        if (controlador.signal.aborted) return
+        setMensajeError(error instanceof Error ? `No se pudo sincronizar el historial remoto: ${error.message}` : 'No se pudo sincronizar el historial remoto.')
+      }
+      if (activo) {
+        const combinados = new Map(remotos.map((registro) => [registro.id, registro]))
+        locales.forEach((registro) => combinados.set(registro.id, registro))
+        setHistorialLocal({
+          ownerId: usuarioId,
+          items: [...combinados.values()].sort((a, b) => (b.fechaMs ?? 0) - (a.fechaMs ?? 0)),
+        })
+      }
+    }).catch((error: unknown) => {
+      if (activo) setMensajeError(error instanceof Error ? error.message : 'No se pudo cargar el historial local.')
+    })
+    return () => {
+      activo = false
+      controlador.abort()
+    }
+  }, [usuarioId, peticionConSesion])
+
+  useEffect(() => {
+    if (vista !== 'editor' || !resultado || !canvasEditor.current) return
+    let cancelado = false
+    const canvas = canvasEditor.current
+    const vistaActual = resultado.vistas[vistaEditor]
+    const maskUrl = objetivoEditor === 'danio' ? vistaActual?.mascara_danio : vistaActual?.mascara_fruto
+    if (!maskUrl) return
+    const imagenMascara = new Image()
+    imagenMascara.onload = () => {
+      if (cancelado) return
+      canvas.width = imagenMascara.naturalWidth
+      canvas.height = imagenMascara.naturalHeight
+      if (canvasContorno.current) {
+        canvasContorno.current.width = canvas.width
+        canvasContorno.current.height = canvas.height
+      }
+      const contexto = canvas.getContext('2d', { willReadFrequently: true })
+      if (!contexto) return
+      const origen = document.createElement('canvas')
+      origen.width = canvas.width
+      origen.height = canvas.height
+      const contextoOrigen = origen.getContext('2d')
+      contextoOrigen?.drawImage(imagenMascara, 0, 0)
+      const datos = contextoOrigen?.getImageData(0, 0, canvas.width, canvas.height)
+      if (!datos) return
+      const overlay = contexto.createImageData(canvas.width, canvas.height)
+      for (let i = 0; i < datos.data.length; i += 4) {
+        const enMascara = datos.data[i] > 127 && datos.data[i + 3] > 127
+        overlay.data[i] = objetivoEditor === 'danio' ? 255 : 26
+        overlay.data[i + 1] = objetivoEditor === 'danio' ? 45 : 202
+        overlay.data[i + 2] = objetivoEditor === 'danio' ? 45 : 122
+        overlay.data[i + 3] = enMascara ? 200 : 0
+      }
+      contexto.putImageData(overlay, 0, 0)
+      mascaraRecorteDanio.current = null
+      const imagenContorno = new Image()
+      imagenContorno.onload = () => {
+        if (cancelado) return
+        const lienzoContorno = document.createElement('canvas')
+        lienzoContorno.width = canvas.width
+        lienzoContorno.height = canvas.height
+        const contextoContorno = lienzoContorno.getContext('2d')
+        const pixelesContorno = contextoContorno?.createImageData(canvas.width, canvas.height)
+        if (!contextoContorno || !pixelesContorno) return
+        contextoContorno.drawImage(imagenContorno, 0, 0, canvas.width, canvas.height)
+        const datosContorno = contextoContorno.getImageData(0, 0, canvas.width, canvas.height)
+        for (let y = 0; y < canvas.height; y += 1) {
+          for (let x = 0; x < canvas.width; x += 1) {
+            const i = (y * canvas.width + x) * 4
+            const dentro = datosContorno.data[i] > 127 && datosContorno.data[i + 3] > 127
+            if (!dentro) continue
+            const borde = x === 0 || y === 0 || x === canvas.width - 1 || y === canvas.height - 1
+              || datosContorno.data[i - 4] <= 127 || datosContorno.data[i + 4] <= 127
+              || datosContorno.data[i - canvas.width * 4] <= 127 || datosContorno.data[i + canvas.width * 4] <= 127
+            if (borde) {
+              pixelesContorno.data[i] = 26
+              pixelesContorno.data[i + 1] = 202
+              pixelesContorno.data[i + 2] = 122
+              pixelesContorno.data[i + 3] = 255
+            }
+          }
+        }
+        const capaContorno = canvasContorno.current?.getContext('2d')
+        capaContorno?.putImageData(pixelesContorno, 0, 0)
+        if (objetivoEditor === 'danio') {
+          const lienzoRecorte = document.createElement('canvas')
+          lienzoRecorte.width = canvas.width
+          lienzoRecorte.height = canvas.height
+          const contextoRecorte = lienzoRecorte.getContext('2d')
+          if (!contextoRecorte) return
+          contextoRecorte.drawImage(imagenContorno, 0, 0, canvas.width, canvas.height)
+          mascaraRecorteDanio.current = lienzoRecorte
+        }
+      }
+      imagenContorno.onerror = () => {
+        if (!cancelado) setMensajeError('No se pudo cargar el contorno del fruto.')
+      }
+      imagenContorno.src = vistaActual.mascara_fruto
+      setHistorialMascara([canvas.toDataURL('image/png')])
+      setPosicionMascara(0)
+    }
+    imagenMascara.onerror = () => setMensajeError('No se pudo cargar la máscara para editar.')
+    imagenMascara.src = maskUrl
+    return () => { cancelado = true }
+  }, [vista, vistaEditor, objetivoEditor, resultado])
+
   const registrosFiltrados = useMemo(() => {
     const limite = filtroFecha === 'todos' ? 0 : APP_NOW - Number(filtroFecha) * 24 * 60 * 60 * 1000
     return registros.filter((registro) => (
@@ -141,54 +520,122 @@ function App() {
     ))
   }, [filtroFecha, filtroFruto, registros])
   const registrosPagina = registrosFiltrados.slice(paginaHistorial * 3, paginaHistorial * 3 + 3)
-  const seleccionado = registros.find((registro) => registro.id === registroSeleccionado) ?? registros[0]
+  const seleccionado = registros.find((registro) => registro.id === registroSeleccionado)
   const promedio = registros.length
     ? registros.reduce((total, registro) => total + registro.porcentaje, 0) / registros.length
     : 0
 
-  const elegirArchivo = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
-    const formatosPermitidos = ['image/jpeg', 'image/png', 'image/webp']
-    if (file.size > 10 * 1024 * 1024 || !formatosPermitidos.includes(file.type)) {
-      setArchivo(null)
-      setVistaPrevia(null)
-      setMensajeError(file.size > 10 * 1024 * 1024
-        ? 'El archivo supera el límite de 10 MB.'
-        : 'Selecciona una imagen JPG, PNG o WEBP válida.')
-      setVista('imagen-invalida')
-      return
-    }
-    setArchivo(file)
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') setVistaPrevia(reader.result)
-    }
-    reader.onerror = () => {
-      setArchivo(null)
-      setVistaPrevia(null)
-      setMensajeError('No se pudo leer el archivo seleccionado.')
-      setVista('imagen-invalida')
-    }
-    reader.readAsDataURL(file)
+  const cantidadFotos = fruto === 'aguacate' && tejido === 'pulpa' ? 1 : 2
+  const quitarFoto = (indice: number) => {
+    const nuevosArchivos = archivos.filter((_, i) => i !== indice)
+    const nuevasVistas = vistasPrevias.filter((_, i) => i !== indice)
+    setArchivos(nuevosArchivos)
+    setVistasPrevias(nuevasVistas)
+    setVistaPrevia(nuevasVistas[0] ?? null)
+    setCalibraciones([{ cm: '', px: '' }, { cm: '', px: '' }])
     setResultado(null)
+    setConfirmacionEdicion(null)
+    setConfirmacionDuplicado(false)
+    setConfirmacionVistas(false)
+    setObjetivoEditor('danio')
     setMensajeError('')
-    setVista('revision')
+    setAvisoAnalisis(`Fotografía quitada. Agrega ${cantidadFotos - nuevosArchivos.length} vista(s) para completar el análisis.`)
+    setVista('captura')
   }
 
-  const analizar = async () => {
-    if (!archivo) {
-      setMensajeError('Toma una fotografía o importa una imagen para continuar.')
+  const elegirArchivo = async (event: ChangeEvent<HTMLInputElement>, agregar = false) => {
+    const seleccion = Array.from(event.target.files ?? [])
+    event.target.value = ''
+    if (!seleccion.length) return
+    const formatosPermitidos = ['image/jpeg', 'image/png', 'image/webp']
+    const invalido = seleccion.find((file) => file.size > 10 * 1024 * 1024 || !formatosPermitidos.includes(file.type))
+    if (invalido) {
+      setMensajeError(invalido.size > 10 * 1024 * 1024
+        ? 'Cada archivo debe tener un máximo de 10 MB.'
+        : 'Selecciona imágenes JPG, PNG o WEBP válidas.')
+      setVista('imagen-invalida')
       return
+    }
+    const nuevosArchivos = agregar ? [...archivos, ...seleccion] : seleccion
+    if (nuevosArchivos.length > cantidadFotos) {
+      setMensajeError(`Selecciona exactamente ${cantidadFotos} fotografía(s) para este análisis.`)
+      setVista('imagen-invalida')
+      return
+    }
+    let nuevasVistas: string[]
+    try {
+      nuevasVistas = await Promise.all(nuevosArchivos.map(archivoComoDataUrl))
+    } catch (error) {
+      setMensajeError(error instanceof Error ? error.message : 'No se pudieron leer las fotografías.')
+      setVista('imagen-invalida')
+      return
+    }
+    setArchivos(nuevosArchivos)
+    setVistasPrevias(nuevasVistas)
+    setVistaPrevia(nuevasVistas[0] ?? null)
+    setCalibraciones(agregar
+      ? [...calibraciones.slice(0, archivos.length), ...seleccion.map(() => ({ cm: '', px: '' }))]
+      : nuevosArchivos.map(() => ({ cm: '', px: '' })))
+    if (registroEnEdicion) {
+      setResultado(null)
+    }
+    setConfirmacionEdicion(null)
+    setConfirmacionDuplicado(false)
+    setConfirmacionVistas(false)
+    setResultado(null)
+    setMensajeError('')
+    setAvisoAnalisis(nuevosArchivos.length < cantidadFotos
+      ? 'Toma o importa la fotografía del lado opuesto del mismo fruto.'
+      : cantidadFotos === 2
+        ? 'Verifica que ambas vistas sean lados opuestos y complementarios, sin superposición.'
+        : '')
+    setVista(nuevosArchivos.length === cantidadFotos ? 'revision' : 'captura')
+  }
+
+  const analizar = async (duplicadoAceptado = confirmacionDuplicado) => {
+    if (archivos.length !== cantidadFotos) {
+      setMensajeError(`Selecciona exactamente ${cantidadFotos} fotografía(s) para continuar.`)
+      return
+    }
+    const calibracionesActivas = calibraciones.slice(0, cantidadFotos)
+    if (calibracionesActivas.some(({ cm, px }) => (
+      Boolean(cm.trim()) !== Boolean(px.trim())
+      || (cm.trim() && (
+        !Number.isFinite(Number(cm))
+        || !Number.isFinite(Number(px))
+        || Number(cm) <= 0
+        || Number(px) <= 0
+      ))
+    ))) {
+      setMensajeError('Cada referencia debe tener longitud en cm y en píxeles, ambas mayores que cero.')
+      return
+    }
+    if (archivos.length === 2) {
+      const [primero, segundo] = await Promise.all(archivos.map((file) => file.arrayBuffer()))
+      const a = new Uint8Array(primero)
+      const b = new Uint8Array(segundo)
+      const iguales = a.length === b.length && a.every((byte, index) => byte === b[index])
+      if (iguales && !duplicadoAceptado) {
+        setAvisoAnalisis('Las fotografías seleccionadas son idénticas. Se contará una sola vista; confirma para continuar o reemplaza una de ellas.')
+        setVista('revision')
+        return
+      }
     }
     setCargando(true)
     setMensajeError('')
+    setAvisoAnalisis('')
     setVista('procesando')
 
     const datos = new FormData()
     datos.append('fruto', fruto)
-    datos.append('imagen', archivo)
+    datos.append('tipo_tejido', tejido)
+    archivos.forEach((file) => datos.append('imagenes', file))
+    if (calibracionesActivas.some(({ cm, px }) => cm.trim() && px.trim())) {
+      datos.append('calibraciones_json', JSON.stringify(calibracionesActivas.map(({ cm, px }) => ({
+        cm: cm.trim() ? Number(cm) : null,
+        px: px.trim() ? Number(px) : null,
+      }))))
+    }
 
     try {
       const response = await fetch(`${API_URL}/api/analizar`, { method: 'POST', body: datos })
@@ -210,21 +657,46 @@ function App() {
       }
       if (
         typeof body.porcentaje !== 'number'
-        || !esNivel(body.nivel)
+        || typeof body.grado !== 'number'
         || typeof body.imagen_resaltada !== 'string'
+        || !Array.isArray(body.vistas)
       ) {
         throw new Error('El servidor devolvió un resultado incompleto.')
       }
+      const vistas = (body.vistas as VistaAnalisis[]).map((vista) => ({
+        ...vista,
+        cm_por_px: typeof vista.cm_por_px === 'number' ? vista.cm_por_px : null,
+      }))
       const nuevoResultado: Resultado = {
         porcentaje: body.porcentaje,
-        nivel: body.nivel,
+        grado: body.grado,
+        nivel: esNivel(body.nivel) ? body.nivel : nivelDesdeGrado(body.grado),
         imagen_resaltada: body.imagen_resaltada,
         metodo: body.metodo === 'yolo-seg' ? 'yolo-seg' : 'opencv',
         fecha: new Date().toLocaleString('es-MX'),
+        area_total_px: Number(body.area_total_px),
+        area_danio_px: Number(body.area_danio_px),
+        area_total_cm2: typeof body.area_total_cm2 === 'number' ? body.area_total_cm2 : null,
+        area_danio_cm2: typeof body.area_danio_cm2 === 'number' ? body.area_danio_cm2 : null,
+        tamano_ancho_cm: typeof body.tamano_ancho_cm === 'number' ? body.tamano_ancho_cm : null,
+        tamano_alto_cm: typeof body.tamano_alto_cm === 'number' ? body.tamano_alto_cm : null,
+        calibracion_disponible: body.calibracion_disponible === true,
+        calibracion_cm: typeof body.calibracion_cm === 'number' ? body.calibracion_cm : null,
+        calibracion_px: typeof body.calibracion_px === 'number' ? body.calibracion_px : null,
+        posible_duplicado: body.posible_duplicado === true,
+        vistas_contadas: Array.isArray(body.vistas_contadas) ? body.vistas_contadas.map(Number) : vistas.map((_, index) => index),
+        vistas,
+        frutoAnalizado: fruto,
+        tipoTejido: tejido,
       }
-      if (typeof body.area_total_px === 'number') nuevoResultado.area_total_px = body.area_total_px
-      if (typeof body.area_danio_px === 'number') nuevoResultado.area_danio_px = body.area_danio_px
       setResultado(nuevoResultado)
+      setConfirmacionEdicion(null)
+      const posiblesVistasSuperpuestas = body.posible_duplicado === true && archivos.length === 2
+        && Array.isArray(body.vistas_contadas) && body.vistas_contadas.length > 1
+      setConfirmacionVistas(posiblesVistasSuperpuestas)
+      setAvisoAnalisis(body.posible_duplicado === true && archivos.length === 2
+        ? 'Las vistas parecen similares. Revisa la advertencia antes de guardar; si se superponen, reemplaza una foto.'
+        : '')
       setVista('resultado')
     } catch (error) {
       setMensajeError(error instanceof TypeError
@@ -236,67 +708,460 @@ function App() {
     }
   }
 
-  const guardarAnalisis = () => {
-    if (!resultado || !vistaPrevia) return
-    const id = `ESC-${new Date().toISOString().replace(/\D/g, '').slice(0, 12)}`
-    setRegistros((actuales) => [{
-      id,
-      fruto,
-      porcentaje: resultado.porcentaje,
-      nivel: resultado.nivel,
-      fecha: new Date().toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }),
-      fechaMs: Date.now(),
-      imagen: vistaPrevia,
-      imagenResaltada: resultado.imagen_resaltada,
-      metodo: resultado.metodo,
-    }, ...actuales])
-    setRegistroSeleccionado(id)
-    setVista('guardado')
+  const guardarAnalisis = async (resultadoGuardar = resultado, mantenerEditor = false) => {
+    if (!resultadoGuardar || !vistaPrevia || !usuario) return
+    if (confirmacionVistas) {
+      setMensajeError('Confirma primero que las fotografías muestran lados complementarios y sin superposición.')
+      return
+    }
+    setCargando(true)
+    setMensajeError('')
+    try {
+      const fotos = await Promise.all(archivos.map(archivoComoDataUrl))
+      const id = registroEnEdicion ?? `ESC-${new Date().toISOString().replace(/\D/g, '').slice(0, 12)}-${crypto.randomUUID().slice(0, 8)}`
+      const anterior = registros.find((registro) => registro.id === id)
+      const registroLocal: Registro = {
+        ...anterior,
+        id,
+        ownerId: usuario.id,
+        fruto,
+        tipoTejido: tejido,
+        porcentaje: resultadoGuardar.porcentaje,
+        nivel: resultadoGuardar.nivel,
+        grado: resultadoGuardar.grado,
+        fecha: new Date().toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }),
+        fechaMs: Date.now(),
+        imagen: fotos[0],
+        imagenResaltada: resultadoGuardar.vistas[0]?.imagen_resaltada ?? resultadoGuardar.imagen_resaltada,
+        metodo: resultadoGuardar.metodo,
+        fotos,
+        resultadoCompleto: resultadoGuardar,
+        areaTotalCm2: resultadoGuardar.area_total_cm2,
+        areaDanioCm2: resultadoGuardar.area_danio_cm2,
+        tamanoAnchoCm: resultadoGuardar.tamano_ancho_cm,
+        tamanoAltoCm: resultadoGuardar.tamano_alto_cm,
+        calibracionDisponible: resultadoGuardar.calibracion_disponible,
+      }
+      const datos = new FormData()
+      datos.append('fruto', fruto)
+      datos.append('tipo_tejido', tejido)
+      datos.append('resultado_json', JSON.stringify(resultadoGuardar))
+      archivos.forEach((archivo) => datos.append('imagenes', archivo))
+      const serverId = anterior?.serverId
+      const persistido = await peticionConSesion<Registro>(
+        serverId ? `/api/analisis/${serverId}` : '/api/analisis',
+        { metodo: serverId ? 'PATCH' : 'POST', cuerpo: datos },
+      )
+      let resultadoLocal = resultadoGuardar
+      const resultadoRemoto = persistido.resultadoCompleto
+      if (resultadoRemoto) {
+        try {
+          resultadoLocal = {
+            ...resultadoGuardar,
+            imagen_resaltada: await imagenComoDataUrl(resultadoRemoto.imagen_resaltada),
+            vistas: await Promise.all(resultadoGuardar.vistas.map(async (vista, index) => ({
+              ...vista,
+              imagen_resaltada: await imagenComoDataUrl(
+                resultadoRemoto.vistas[index]?.imagen_resaltada ?? vista.imagen_resaltada,
+              ),
+            }))),
+          }
+        } catch (error) {
+          setMensajeError(`El análisis sí se guardó, pero no se pudo actualizar la imagen resaltada: ${error instanceof Error ? error.message : 'error al descargarla'}`)
+        }
+      }
+      const registro: Registro = {
+        ...registroLocal,
+        ...persistido,
+        imagen: fotos[0],
+        imagenResaltada: resultadoLocal.vistas[0]?.imagen_resaltada ?? resultadoLocal.imagen_resaltada,
+        fotos,
+        resultadoCompleto: resultadoLocal,
+      }
+      await guardarHistorialLocal(registro)
+      setRegistros((actuales) => [registro, ...actuales.filter((existente) => existente.id !== id)])
+      setRegistroSeleccionado(registro.id)
+      setConfirmacionEdicion(null)
+      setConfirmacionVistas(false)
+      if (mantenerEditor) {
+        setRegistroEnEdicion(registro.id)
+        setResultado(resultadoLocal)
+        setVista('editor')
+      } else {
+        setRegistroEnEdicion(null)
+        setVista('guardado')
+      }
+    } catch (error) {
+      setMensajeError(error instanceof Error ? error.message : 'No se pudo guardar el análisis.')
+    } finally {
+      setCargando(false)
+    }
   }
 
   const exportar = () => {
-    const escapar = (valor: string) => `"${valor.replaceAll('"', '""')}"`
+    const escapar = (valor: string) => valor.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     const filas = [
-      ['ID', 'Fruto', 'Porcentaje de daño', 'Nivel', 'Fecha'],
+      ['ID', 'Fruto', 'Tipo de tejido', 'Porcentaje de daño', 'Grado', 'Área total (cm²)', 'Área dañada (cm²)', 'Fecha'],
       ...registrosFiltrados.map((registro) => [
         registro.id,
         registro.fruto,
-        `${registro.porcentaje.toFixed(1)}%`,
-        NIVEL_TEXTO[registro.nivel],
+        registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior',
+        registro.porcentaje.toFixed(2),
+        String(registro.grado ?? clasificarGrado(registro.porcentaje)),
+        registro.calibracionDisponible ? String(registro.areaTotalCm2 ?? '') : 'Sin calibrar',
+        registro.calibracionDisponible ? String(registro.areaDanioCm2 ?? '') : 'Sin calibrar',
         registro.fecha,
       ]),
     ]
-    const csv = `\uFEFF${filas.map((fila) => fila.map((celda) => escapar(String(celda))).join(',')).join('\r\n')}`
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const rows = filas.map((fila) => `<Row>${fila.map((celda) => `<Cell><Data ss:Type="String">${escapar(String(celda))}</Data></Cell>`).join('')}</Row>`).join('')
+    const workbook = `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Análisis"><Table>${rows}</Table></Worksheet></Workbook>`
+    const url = URL.createObjectURL(new Blob([workbook], { type: 'application/vnd.ms-excel' }))
     const enlace = document.createElement('a')
     enlace.href = url
-    enlace.download = 'escala-historial.csv'
+    enlace.download = 'escala-historial.xls'
     enlace.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-    setExportInfo({ nombre: `escala_${new Date().toISOString().slice(0, 10)}.csv`, cantidad: registrosFiltrados.length })
+    setExportInfo({ nombre: `escala_${new Date().toISOString().slice(0, 10)}.xls`, cantidad: registrosFiltrados.length })
     setVista('exportacion')
   }
 
   const iniciarAnalisis = () => {
-    setArchivo(null)
     setVistaPrevia(null)
+    setArchivos([])
+    setVistasPrevias([])
     setResultado(null)
+    setConfirmacionEdicion(null)
+    setConfirmacionDuplicado(false)
+    setConfirmacionVistas(false)
+    setRegistroEnEdicion(null)
+    setCalibraciones([{ cm: '', px: '' }, { cm: '', px: '' }])
+    setAvisoAnalisis('')
     setMensajeError('')
     setVista('captura')
     setMenuAbierto(false)
   }
 
   const repetirCaptura = () => {
-    setArchivo(null)
+    if (registroEnEdicion) {
+      setRegistroSeleccionado(registroEnEdicion)
+      setRegistroEnEdicion(null)
+      setVista('detalle')
+      return
+    }
     setVistaPrevia(null)
+    setArchivos([])
+    setVistasPrevias([])
     setResultado(null)
     setMensajeError('')
     setVista('captura')
   }
 
-  const irARegistro = (registro: Registro) => {
-    setRegistroSeleccionado(registro.id)
-    setVista('detalle')
+  const reconstruirResaltadoLocal = async (registro: Registro): Promise<Registro> => {
+    const resultadoGuardado = registro.resultadoCompleto
+    if (!resultadoGuardado || !registro.fotos?.length) return registro
+    const vistas = await Promise.all(resultadoGuardado.vistas.map(async (vista, index) => {
+      const [original, mascaraDanio, mascaraFruto] = await Promise.all([
+        cargarImagen(registro.fotos?.[index] ?? registro.imagen ?? ''),
+        cargarImagen(vista.mascara_danio),
+        cargarImagen(vista.mascara_fruto),
+      ])
+      const aCanvas = (imagen: HTMLImageElement) => {
+        const canvas = document.createElement('canvas')
+        canvas.width = imagen.naturalWidth
+        canvas.height = imagen.naturalHeight
+        const contexto = canvas.getContext('2d')
+        if (!contexto) throw new Error('No se pudo reconstruir la vista del análisis.')
+        contexto.drawImage(imagen, 0, 0)
+        return canvas
+      }
+      return {
+        ...vista,
+        imagen_resaltada: await resaltarMascara(
+          original.src,
+          aCanvas(mascaraDanio),
+          aCanvas(mascaraFruto),
+        ),
+      }
+    }))
+    const resultadoCompleto = {
+      ...resultadoGuardado,
+      vistas,
+      imagen_resaltada: vistas[0]?.imagen_resaltada ?? resultadoGuardado.imagen_resaltada,
+    }
+    return {
+      ...registro,
+      imagenResaltada: resultadoCompleto.imagen_resaltada,
+      resultadoCompleto,
+    }
+  }
+
+  const irARegistro = async (registro: Registro) => {
+    try {
+      let seleccionado = registro
+      if (registro.serverId && !registroEnCacheLocal(registro)) {
+        seleccionado = await peticionConSesion<Registro>(`/api/analisis/${registro.serverId}`)
+        setRegistros((actuales) => actuales.map((item) => item.id === seleccionado.id ? seleccionado : item))
+      } else {
+        seleccionado = await reconstruirResaltadoLocal(registro)
+        await guardarHistorialLocal(seleccionado)
+        setRegistros((actuales) => actuales.map((item) => item.id === seleccionado.id ? seleccionado : item))
+      }
+      setRegistroSeleccionado(seleccionado.id)
+      setMensajeError('')
+      setVista('detalle')
+    } catch (error) {
+      setMensajeError(error instanceof Error ? error.message : 'No se pudo abrir el análisis.')
+    }
+  }
+
+  const editarRegistro = async (registro: Registro) => {
+    try {
+      const completo = registro.serverId && !registroEnCacheLocal(registro)
+        ? await peticionConSesion<Registro>(`/api/analisis/${registro.serverId}`)
+        : registro
+      if (!completo.resultadoCompleto || !completo.fotos?.length) {
+        setMensajeError('Este registro no tiene imágenes ni máscara editables.')
+        return
+      }
+      const fotos = await Promise.all(completo.fotos.map(imagenComoDataUrl))
+      const resultadoRegistro: Resultado = {
+        ...completo.resultadoCompleto,
+        imagen_resaltada: await imagenComoDataUrl(completo.resultadoCompleto.imagen_resaltada),
+        vistas: await Promise.all(completo.resultadoCompleto.vistas.map(async (vista) => ({
+          ...vista,
+          imagen_resaltada: await imagenComoDataUrl(vista.imagen_resaltada),
+          mascara_fruto: await imagenComoDataUrl(vista.mascara_fruto),
+          mascara_danio: await imagenComoDataUrl(vista.mascara_danio),
+        }))),
+      }
+      setFruto(completo.fruto)
+      setTejido(completo.tipoTejido ?? (completo.fruto === 'jitomate' ? 'exterior' : 'cascara'))
+      setArchivos(fotos.map(dataUrlComoArchivo))
+      setVistasPrevias(fotos)
+      setVistaPrevia(fotos[0])
+      setResultado(resultadoRegistro)
+      setCalibraciones([{ cm: '', px: '' }, { cm: '', px: '' }])
+      setRegistroSeleccionado(completo.id)
+      setRegistroEnEdicion(completo.id)
+      setConfirmacionDuplicado(false)
+      setConfirmacionVistas(false)
+      if (completo !== registro) {
+        setRegistros((actuales) => actuales.map((item) => item.id === completo.id ? completo : item))
+      }
+      setVistaEditor(0)
+      setObjetivoEditor('danio')
+      setConfirmacionEdicion(null)
+      setConfirmacionVistas(false)
+      setVista('editor')
+      setMensajeError('')
+    } catch (error) {
+      setMensajeError(error instanceof Error ? error.message : 'No se pudieron cargar las imágenes privadas.')
+    }
+  }
+
+  const editarResultadoActual = () => {
+    if (!resultado) return
+    setVistaEditor(0)
+    setObjetivoEditor('danio')
+    setConfirmacionEdicion(null)
+    setVista('editor')
+  }
+
+  const pintarMascara = (event: PointerEvent<HTMLCanvasElement>) => {
+    if (!trazoActivo.current) return
+    const canvas = event.currentTarget
+    const rect = canvas.getBoundingClientRect()
+    const contexto = canvas.getContext('2d')
+    if (!contexto) return
+    contexto.globalCompositeOperation = herramientaEditor === 'borrador' ? 'destination-out' : 'source-over'
+    contexto.fillStyle = objetivoEditor === 'danio' ? '#ff0000' : '#1ac97a'
+    contexto.beginPath()
+    contexto.arc(
+      (event.clientX - rect.left) * canvas.width / rect.width,
+      (event.clientY - rect.top) * canvas.height / rect.height,
+      tamanoPincel / 2,
+      0,
+      Math.PI * 2,
+    )
+    contexto.fill()
+    if (objetivoEditor === 'danio' && mascaraRecorteDanio.current) {
+      contexto.globalCompositeOperation = 'destination-in'
+      contexto.drawImage(mascaraRecorteDanio.current, 0, 0, canvas.width, canvas.height)
+    }
+    contexto.globalCompositeOperation = 'source-over'
+  }
+
+  const comenzarTrazo = (event: PointerEvent<HTMLCanvasElement>) => {
+    trazoActivo.current = true
+    setConfirmacionEdicion(null)
+    event.currentTarget.setPointerCapture(event.pointerId)
+    pintarMascara(event)
+  }
+
+  const terminarTrazo = () => {
+    if (!trazoActivo.current) return
+    trazoActivo.current = false
+    const canvas = canvasEditor.current
+    if (!canvas) return
+    const snapshot = canvas.toDataURL('image/png')
+    const base = historialMascara.slice(0, posicionMascara + 1)
+    if (base.at(-1) === snapshot) return
+    const nuevoHistorial = [...base, snapshot]
+    setHistorialMascara(nuevoHistorial)
+    setPosicionMascara(nuevoHistorial.length - 1)
+  }
+
+  const restaurarMascara = async (posicion: number) => {
+    const canvas = canvasEditor.current
+    if (!canvas || !historialMascara[posicion]) return
+    try {
+      const imagen = await cargarImagen(historialMascara[posicion])
+      const contexto = canvas.getContext('2d')
+      contexto?.clearRect(0, 0, canvas.width, canvas.height)
+      contexto?.drawImage(imagen, 0, 0)
+      setPosicionMascara(posicion)
+    } catch (error) {
+      setMensajeError(error instanceof Error ? error.message : 'No se pudo restaurar la máscara.')
+    }
+  }
+
+  const guardarMascaraEditada = async () => {
+    const canvas = canvasEditor.current
+    if (!canvas || !resultado) return
+    try {
+      const overlay = canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height)
+      if (!overlay) throw new Error('No se pudo leer la máscara editada.')
+      const vistaActual = resultado.vistas[vistaEditor]
+      const leerMascara = async (url: string) => {
+        const imagen = await cargarImagen(url)
+        const auxiliar = document.createElement('canvas')
+        auxiliar.width = canvas.width
+        auxiliar.height = canvas.height
+        const contexto = auxiliar.getContext('2d')
+        if (!contexto) throw new Error('No se pudo preparar una máscara.')
+        contexto.drawImage(imagen, 0, 0, canvas.width, canvas.height)
+        return contexto.getImageData(0, 0, canvas.width, canvas.height)
+      }
+      const [frutoExistente, danioExistente] = await Promise.all([
+        leerMascara(vistaActual.mascara_fruto),
+        leerMascara(vistaActual.mascara_danio),
+      ])
+      const cantidadPixeles = canvas.width * canvas.height
+      const pixelesFruto = new Uint8Array(cantidadPixeles)
+      const pixelesDanio = new Uint8Array(cantidadPixeles)
+      for (let pixel = 0; pixel < cantidadPixeles; pixel += 1) {
+        const indice = pixel * 4
+        pixelesFruto[pixel] = objetivoEditor === 'fruto'
+          ? Number(overlay.data[indice + 3] > 127)
+          : Number(frutoExistente.data[indice] > 127 && frutoExistente.data[indice + 3] > 127)
+        pixelesDanio[pixel] = objetivoEditor === 'danio'
+          ? Number(overlay.data[indice + 3] > 127)
+          : Number(danioExistente.data[indice] > 127 && danioExistente.data[indice + 3] > 127)
+        if (!pixelesFruto[pixel]) pixelesDanio[pixel] = 0
+      }
+
+      const crearMascara = (pixeles: Uint8Array) => {
+        const lienzo = document.createElement('canvas')
+        lienzo.width = canvas.width
+        lienzo.height = canvas.height
+        const contexto = lienzo.getContext('2d')
+        if (!contexto) throw new Error('No se pudo preparar una máscara.')
+        const salida = contexto.createImageData(canvas.width, canvas.height)
+        let area = 0
+        let minimoX = canvas.width
+        let minimoY = canvas.height
+        let maximoX = -1
+        let maximoY = -1
+        for (let pixel = 0; pixel < cantidadPixeles; pixel += 1) {
+          if (!pixeles[pixel]) continue
+          const x = pixel % canvas.width
+          const y = Math.floor(pixel / canvas.width)
+          const indice = pixel * 4
+          salida.data[indice] = 255
+          salida.data[indice + 1] = 255
+          salida.data[indice + 2] = 255
+          salida.data[indice + 3] = 255
+          area += 1
+          minimoX = Math.min(minimoX, x)
+          minimoY = Math.min(minimoY, y)
+          maximoX = Math.max(maximoX, x)
+          maximoY = Math.max(maximoY, y)
+        }
+        contexto.putImageData(salida, 0, 0)
+        return {
+          canvas: lienzo,
+          area,
+          ancho: maximoX >= minimoX ? maximoX - minimoX + 1 : 0,
+          alto: maximoY >= minimoY ? maximoY - minimoY + 1 : 0,
+        }
+      }
+      const mascaraFruto = crearMascara(pixelesFruto)
+      const mascaraDanio = crearMascara(pixelesDanio)
+      if (!mascaraFruto.area) throw new Error('El contorno del fruto no puede quedar vacío.')
+      const resaltada = await resaltarMascara(vistasPrevias[vistaEditor], mascaraDanio.canvas, mascaraFruto.canvas)
+      const vistas = resultado.vistas.map((vista, indice) => indice === vistaEditor
+        ? {
+          ...vista,
+          area_total_px: mascaraFruto.area,
+          area_danio_px: mascaraDanio.area,
+          ancho_fruto_px: mascaraFruto.ancho,
+          alto_fruto_px: mascaraFruto.alto,
+          porcentaje: mascaraFruto.area ? mascaraDanio.area / mascaraFruto.area * 100 : 0,
+          mascara_fruto: mascaraFruto.canvas.toDataURL('image/png'),
+          mascara_danio: mascaraDanio.canvas.toDataURL('image/png'),
+          imagen_resaltada: resaltada,
+        }
+        : vista)
+      const contadas = resultado.vistas_contadas
+      const areaTotalPx = contadas.reduce((total, indice) => total + vistas[indice].area_total_px, 0)
+      const areaDaniadaPx = contadas.reduce((total, indice) => total + vistas[indice].area_danio_px, 0)
+      let areaTotalCm2: number | null = null
+      let areaDanioCm2: number | null = null
+      let anchoCm: number | null = null
+      let altoCm: number | null = null
+      const areas = contadas.map((indice) => {
+        const vista = vistas[indice]
+        const cmPorPx = vista.cm_por_px ?? (
+          resultado.calibracion_cm && resultado.calibracion_px
+            ? resultado.calibracion_cm / (resultado.calibracion_px * vista.escala_imagen)
+            : null
+        )
+        if (!cmPorPx) return null
+        return {
+          total: vista.area_total_px * cmPorPx ** 2,
+          danio: vista.area_danio_px * cmPorPx ** 2,
+          ancho: vista.ancho_fruto_px * cmPorPx,
+          alto: vista.alto_fruto_px * cmPorPx,
+        }
+      })
+      if (areas.every((area) => area !== null)) {
+        const areasCalibradas = areas.filter((area) => area !== null)
+        areaTotalCm2 = Number(areasCalibradas.reduce((total, area) => total + area.total, 0).toFixed(2))
+        areaDanioCm2 = Number(areasCalibradas.reduce((total, area) => total + area.danio, 0).toFixed(2))
+        anchoCm = Number(Math.max(...areasCalibradas.map((area) => area.ancho)).toFixed(2))
+        altoCm = Number(Math.max(...areasCalibradas.map((area) => area.alto)).toFixed(2))
+      }
+      const porcentaje = areaTotalPx ? Number((areaDaniadaPx / areaTotalPx * 100).toFixed(2)) : 0
+      const actualizado: Resultado = {
+        ...resultado,
+        vistas,
+        porcentaje,
+        grado: clasificarGrado(porcentaje),
+        nivel: nivelDesdeGrado(clasificarGrado(porcentaje)),
+        area_total_px: areaTotalPx,
+        area_danio_px: areaDaniadaPx,
+        area_total_cm2: areaTotalCm2,
+        area_danio_cm2: areaDanioCm2,
+        tamano_ancho_cm: anchoCm,
+        tamano_alto_cm: altoCm,
+        calibracion_disponible: areaTotalCm2 !== null,
+        imagen_resaltada: vistas[0].imagen_resaltada,
+      }
+      setResultado(actualizado)
+      setConfirmacionEdicion(actualizado)
+    } catch (error) {
+      setMensajeError(error instanceof Error ? error.message : 'No se pudieron guardar las zonas editadas.')
+    }
   }
 
   const irA = (destino: Vista) => {
@@ -313,10 +1178,19 @@ function App() {
     irA('inicio-sesion')
   }
 
-  const eliminarRegistro = () => {
+  const eliminarRegistro = async () => {
     if (!seleccionado) return
-    setRegistros((actuales) => actuales.filter((registro) => registro.id !== seleccionado.id))
-    setVista('historial')
+    try {
+      if (seleccionado.serverId) {
+        await peticionConSesion<void>(`/api/analisis/${seleccionado.serverId}`, { metodo: 'DELETE' })
+      }
+      await eliminarHistorialLocal(seleccionado.id)
+      setRegistros((actuales) => actuales.filter((registro) => registro.id !== seleccionado.id))
+      setRegistroSeleccionado('')
+      setVista('historial')
+    } catch (error) {
+      setMensajeError(error instanceof Error ? error.message : 'No se pudo eliminar el análisis.')
+    }
   }
 
   // Envía un formulario de acceso: valida, llama a la API y muestra el error que devuelva
@@ -433,7 +1307,7 @@ function App() {
             </button>
             <div className="breadcrumbs"><span>Laboratorio</span><span aria-hidden="true">/</span><strong>Supervisión y calidad</strong></div>
             <div className="header-actions">
-              <span className="demo-badge">DEMO</span>
+              <span className="demo-badge">ANÁLISIS</span>
               <button className="account-trigger" onClick={() => setMenuAbierto((abierto) => !abierto)} aria-label={`Cuenta de ${usuario?.nombre ?? ''}`} title={usuario?.correo}>{iniciales(usuario?.nombre ?? '')}</button>
               <button className="menu-trigger" onClick={() => setMenuAbierto((abierto) => !abierto)} aria-expanded={menuAbierto}>
                 Menú <span aria-hidden="true">☰</span>
@@ -577,94 +1451,194 @@ function App() {
           <section className="page-heading home-heading">
             <h1>Hola, {usuario?.nombre.split(' ')[0]}</h1>
             <p>Tu laboratorio, listo para la siguiente muestra.</p>
-            <p className="eyebrow">Datos de demostración</p>
+            <p className="eyebrow">Análisis segmentados con el servicio de visión</p>
           </section>
-          <section className="card callout home-callout">
-            <h2>Una fotografía. Un nuevo análisis.</h2>
-            <p>Captura un fruto y revisa sus daños superficiales.</p>
-            <button className="button button--primary" onClick={iniciarAnalisis}>＋ Nuevo análisis</button>
-          </section>
-          <section className="metric-grid home-metrics">
-            <article className="card metric-card">
-              <span>Total de frutos analizados</span>
-              <strong>{registros.length}</strong>
-              <small>{registros.filter((registro) => registro.fruto === 'jitomate').length} jitomates · {registros.filter((registro) => registro.fruto === 'aguacate').length} aguacates · Demo</small>
-            </article>
-            <article className="card metric-card">
-              <span>Promedio de daño superficial</span>
-              <strong>{promedio.toFixed(1)} %</strong>
-              <small>Sobre superficie visible estimada · Demo</small>
-            </article>
-          </section>
-          <div className="action-stack home-actions">
-            <button className="button button--secondary" onClick={() => irA('historial')}>Consultar historial</button>
-            <button className="button button--secondary" onClick={() => irA('estadisticas')}>Ver estadísticas</button>
+          <div className="home-overview">
+            <div className="home-primary">
+              <section className="card callout home-callout">
+                <h2>Completa las vistas requeridas</h2>
+                <p>Captura los lados del fruto y revisa sus daños superficiales.</p>
+                <button className="button button--primary" onClick={iniciarAnalisis}>＋ Nuevo análisis</button>
+              </section>
+              <div className="action-stack home-actions">
+                <button className="button button--secondary" onClick={() => irA('historial')}>Consultar historial</button>
+                <button className="button button--secondary" onClick={() => irA('estadisticas')}>Ver estadísticas</button>
+              </div>
+            </div>
+            <section className="metric-grid home-metrics">
+              <article className="card metric-card">
+                <span>Total de frutos analizados</span>
+                <strong>{registros.length}</strong>
+                <small>{registros.filter((registro) => registro.fruto === 'jitomate').length} jitomates · {registros.filter((registro) => registro.fruto === 'aguacate').length} aguacates</small>
+              </article>
+              <article className="card metric-card">
+                <span>Promedio de daño superficial</span>
+                <strong>{promedio.toFixed(1)} %</strong>
+                <small>Promedio de tus análisis sincronizados</small>
+              </article>
+            </section>
           </div>
-          <section className="section-block home-recent">
-            <h2 className="section-title">Muestras recientes</h2>
-            {registros.slice(0, 2).map((registro) => (
-              <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} />
-            ))}
-          </section>
-          <section className="card last-analysis home-last-analysis">
-            <h2>Últimos análisis</h2>
-            {registros.slice(0, 3).map((registro) => <p key={registro.id}>{registro.id} · {registro.fruto} · {registro.porcentaje.toFixed(1)} %</p>)}
-          </section>
+          <div className="home-history">
+            <section className="section-block home-recent">
+              <h2 className="section-title">Muestras recientes</h2>
+              {registros.slice(0, 2).map((registro) => (
+                <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} onEdit={() => editarRegistro(registro)} />
+              ))}
+              {!registros.length && <p>Aún no hay muestras guardadas.</p>}
+            </section>
+            <section className="card last-analysis home-last-analysis">
+              <h2>Últimos análisis</h2>
+              {registros.slice(0, 3).map((registro) => <p key={registro.id}>{registro.id} · {registro.fruto} · {registro.porcentaje.toFixed(2)} %</p>)}
+              {!registros.length && <p>Aún no hay resultados para mostrar.</p>}
+            </section>
+          </div>
         </>
       )}
 
       {vista === 'captura' && (
         <>
-          <PageHeading title="Captura de muestra" subtitle="Paso 1 de 3 · Prepara el fruto antes de continuar. · Datos de demostración" />
-          <FruitSelector fruto={fruto} setFruto={setFruto} />
-          <section className="card camera-card">
-            <h2>Prepara el encuadre</h2>
-            <div className="capture-frame"><Fruta fruto={fruto} alt="Guía visual para centrar el fruto" /></div>
-            <p>El fruto completo debe quedar dentro del marco.</p>
-            {vistaPrevia && <p className="selected-file">Imagen seleccionada: {archivo?.name}</p>}
-            <label className="button button--primary">
-              Capturar fotografía
-              <input hidden type="file" accept="image/*" capture="environment" onChange={elegirArchivo} />
-            </label>
-            <label className="button button--secondary">
-              Importar imagen
-              <input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={elegirArchivo} />
-            </label>
-          </section>
-          <section className="card prep-card">
-            <h2>Prepara la captura</h2>
-            <p className="eyebrow">Guía de preparación</p>
-            <h3>Distancia aproximada: 30 cm</h3>
-            <p>Coloca el fruto centrado sobre un fondo liso y neutro. Mantén la cámara perpendicular a la superficie.</p>
-            <h3>Iluminación uniforme</h3>
-            <p>Evita sombras, reflejos y luz directa. El fruto debe ocupar la mayor parte del marco, sin quedar recortado.</p>
-            <button className="text-button" onClick={() => irA('camara-denegada')}>¿Problemas con la cámara?</button>
-          </section>
+          <PageHeading title="Captura de muestra" subtitle="Selecciona fruto y tipo de tejido; carga las vistas requeridas para el análisis." />
+          <FruitSelector fruto={fruto} setFruto={(nuevoFruto) => {
+            setFruto(nuevoFruto)
+            setTejido(nuevoFruto === 'jitomate' ? 'exterior' : 'cascara')
+            setCalibraciones([{ cm: '', px: '' }, { cm: '', px: '' }])
+            setArchivos([])
+            setVistasPrevias([])
+            setVistaPrevia(null)
+          }} />
+          {fruto === 'aguacate' && (
+            <section className="card">
+              <h2>Tipo de tejido</h2>
+              <label>Selecciona el tejido
+                <select value={tejido} onChange={(event) => {
+                  setTejido(event.target.value as Tejido)
+                  setCalibraciones([{ cm: '', px: '' }, { cm: '', px: '' }])
+                  setArchivos([])
+                  setVistasPrevias([])
+                  setVistaPrevia(null)
+                }}>
+                  <option value="cascara">Cáscara · dos vistas exteriores</option>
+                  <option value="pulpa">Pulpa · una fotografía</option>
+                </select>
+              </label>
+            </section>
+          )}
+          <div className="notice notice--warning">
+            {cantidadFotos === 2
+              ? 'Se requieren dos fotografías del mismo fruto, de lados distintos y complementarios. Evita repetir o superponer la misma zona.'
+              : 'Para la pulpa se requiere una fotografía.'}
+          </div>
+          <div className="capture-columns">
+            <section className="card camera-card">
+              <h2>Prepara el encuadre</h2>
+              <div className="capture-frame"><Fruta fruto={fruto} alt="Guía visual para centrar el fruto" /></div>
+              <p>El fruto completo debe quedar dentro del marco. Fotografías: {archivos.length} de {cantidadFotos}.</p>
+              {vistasPrevias.map((preview, index) => (
+                <FotoEditable
+                  key={`capture-${archivos[index]?.name ?? index}-${index}`}
+                  fruto={fruto}
+                  src={preview}
+                  alt={`Fotografía original, vista ${index + 1}`}
+                  etiqueta={`Vista ${index + 1} · ${archivos[index]?.name ?? 'fotografía seleccionada'}`}
+                  onRemove={() => quitarFoto(index)}
+                />
+              ))}
+              <label className="button button--primary">
+                {archivos.length ? 'Capturar siguiente vista' : 'Capturar fotografía'}
+                <input hidden type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(event) => void elegirArchivo(event, true)} />
+              </label>
+              <label className="button button--secondary">
+                Importar {cantidadFotos === 2 ? 'fotografías' : 'fotografía'}
+                <input hidden type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => void elegirArchivo(event)} />
+              </label>
+              {avisoAnalisis && <div className="notice notice--warning" role="status">{avisoAnalisis}</div>}
+              {mensajeError && <div className="notice notice--error" role="alert">{mensajeError}</div>}
+            </section>
+            <div className="capture-side">
+              <section className="card">
+                <h2>Calibración física (opcional)</h2>
+                <p>Para medir en cm, incluye una regla u otra referencia de tamaño conocido en cada foto, en el mismo plano que el fruto. La distancia cámara-fruto, por sí sola, no calibra la imagen.</p>
+                {Array.from({ length: cantidadFotos }, (_, index) => {
+                  const calibracion = calibraciones[index] ?? { cm: '', px: '' }
+                  return (
+                    <div className="calibration-view" key={`calibration-${index}`}>
+                      <h3>Vista {index + 1}</h3>
+                      <label>Tamaño real de la referencia (cm)
+                        <input type="number" min="0" step="any" value={calibracion.cm} onChange={(event) => {
+                          setCalibraciones((actuales) => actuales.map((valor, indice) => indice === index
+                            ? { ...valor, cm: event.target.value }
+                            : valor))
+                        }} />
+                      </label>
+                      <label>Longitud de esa referencia en la imagen original (píxeles)
+                        <input type="number" min="0" step="any" value={calibracion.px} onChange={(event) => {
+                          setCalibraciones((actuales) => actuales.map((valor, indice) => indice === index
+                            ? { ...valor, px: event.target.value }
+                            : valor))
+                        }} />
+                      </label>
+                    </div>
+                  )
+                })}
+                <small>Ingresa ambos valores para cada vista que quieras medir. Si falta una vista contada, el resultado físico será “Sin calibrar”. La distancia cámara-fruto solo puede usarse con los parámetros ópticos de la cámara; no se usa como si fuera el tamaño de la referencia.</small>
+              </section>
+              <section className="card prep-card">
+                <h2>Prepara la captura</h2>
+                <p className="eyebrow">Guía de preparación</p>
+                <h3>Distancia y perspectiva</h3>
+                <p>Coloca el fruto centrado y la cámara perpendicular. La distancia de 30 cm es solo una guía: la medida física se calcula con la referencia de cada fotografía, no con esa distancia estimada.</p>
+                <h3>Iluminación uniforme</h3>
+                <p>Evita sombras, reflejos y luz directa. El fruto debe ocupar la mayor parte del marco, sin quedar recortado.</p>
+                <button className="text-button" onClick={() => irA('camara-denegada')}>¿Problemas con la cámara?</button>
+              </section>
+            </div>
+          </div>
         </>
       )}
 
       {vista === 'revision' && vistaPrevia && (
         <>
-          <PageHeading title="Revisión de fotografía" subtitle="Paso 2 de 3 · Confirma que la muestra esté lista para analizar." />
-          <section className="card review-card">
-            <div className="review-heading"><div><p className="eyebrow">MUESTRA SELECCIONADA</p><h2>{fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'}</h2></div><span className="status-pill">Lista para revisar</span></div>
-            <Fruta fruto={fruto} src={vistaPrevia} alt="Fotografía seleccionada para revisión" />
-            <p className="selected-file">{archivo?.name}</p>
-          </section>
-          <section className="card">
-            <h2>Antes de continuar</h2>
-            <ul className="check-list"><li>El fruto aparece completo y centrado.</li><li>La superficie tiene iluminación uniforme.</li><li>La imagen está enfocada y sin reflejos.</li></ul>
-          </section>
-          <div className="review-actions">
-            <button className="button button--secondary" onClick={repetirCaptura}>Repetir captura</button>
-            <button className="button button--primary" disabled={cargando} onClick={analizar}>Analizar fotografía</button>
+          <PageHeading title="Revisión de fotografías" subtitle={`Confirma las ${cantidadFotos} vista(s) complementarias antes de analizar.`} />
+          <div className="review-layout">
+            <section className="card review-card">
+              <div className="review-heading"><div><p className="eyebrow">MUESTRA SELECCIONADA</p><h2>{fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {tejido === 'pulpa' ? 'Pulpa' : tejido === 'cascara' ? 'Cáscara' : 'Exterior'}</h2></div><span className="status-pill">{archivos.length} / {cantidadFotos} vistas</span></div>
+              <div className="photo-grid">
+                {vistasPrevias.map((preview, index) => (
+                  <FotoEditable
+                    key={`review-${archivos[index]?.name ?? index}-${index}`}
+                    fruto={fruto}
+                    src={preview}
+                    alt={`Fotografía de vista ${index + 1}`}
+                    etiqueta={`Vista ${index + 1} · ${archivos[index]?.name ?? 'fotografía seleccionada'}`}
+                    onRemove={() => quitarFoto(index)}
+                  />
+                ))}
+              </div>
+            </section>
+            <div className="review-side">
+              <section className="card">
+                <h2>Antes de continuar</h2>
+                <ul className="check-list"><li>El fruto aparece completo y centrado.</li><li>La superficie tiene iluminación uniforme.</li><li>La imagen está enfocada y sin reflejos.</li></ul>
+              </section>
+              <div className="review-actions">
+                <button className="button button--secondary" onClick={repetirCaptura}>Cambiar fotografías</button>
+                <button className="button button--primary" disabled={cargando || archivos.length !== cantidadFotos} onClick={() => void analizar()}>Analizar muestra</button>
+              </div>
+              {archivos.length === cantidadFotos && avisoAnalisis && (
+                <section className="card duplicate-confirmation" role="status">
+                  <strong>{confirmacionDuplicado ? 'Fotos idénticas' : 'Antes de analizar'}</strong>
+                  <p>{avisoAnalisis}</p>
+                  {confirmacionDuplicado && <button className="button button--primary" onClick={() => { setConfirmacionDuplicado(true); void analizar(true) }}>Entiendo, analizar una sola vista</button>}
+                </section>
+              )}
+            </div>
           </div>
         </>
       )}
 
       {vista === 'procesando' && (
         <>
-          <PageHeading title="Procesando fotografía" subtitle="Paso 3 de 3 · Tu muestra permanece visible. · Datos de demostración" />
+          <PageHeading title="Procesando fotografía" subtitle="Tu muestra permanece visible mientras el servicio de visión calcula la máscara." />
           <section className="card">
             <h2>Fotografía de la muestra</h2>
             <Fruta fruto={fruto} src={vistaPrevia ?? undefined} alt="Fotografía que se está analizando" />
@@ -672,10 +1646,9 @@ function App() {
           </section>
           <section className="card progress-card">
             <h2>Análisis en curso</h2>
-            <div className="notice notice--success"><strong>◌ Procesando la imagen</strong><br />Estamos preparando la segmentación de la superficie visible. La duración puede variar.</div>
+            <div className="notice notice--success"><strong>◌ Procesando la imagen</strong><br />El servicio de visión está segmentando fruto y zonas dañadas.</div>
             <div className="progress-track"><span /></div>
             <p>Espera en esta pantalla o cancela para volver a la revisión de fotografía.</p>
-            <small>Estado de carga ilustrativo. No representa un análisis científico en ejecución.</small>
             <button className="button button--secondary" onClick={() => irA('revision')}>Cancelar y volver a revisión</button>
           </section>
         </>
@@ -683,42 +1656,185 @@ function App() {
 
       {vista === 'resultado' && resultado && vistaPrevia && (
         <>
-          <PageHeading title="Resultado del análisis" subtitle="Revisa la estimación antes de guardar la muestra. · Datos de demostración" />
-          <section className="card result-images">
-            <h2>{fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · Análisis de superficie</h2>
-            <small>{resultado.fecha ?? 'Datos de demostración'} · Datos de demostración</small>
-            <h3 className="image-label">Fotografía original</h3>
-            <Fruta fruto={fruto} src={vistaPrevia} alt="Fotografía original del fruto" />
-            <h3 className="image-label">Imagen procesada</h3>
-            <Fruta fruto={fruto} src={resultado.imagen_resaltada} alt="Fruto con las zonas de daño detectadas resaltadas" />
-            <small>Las zonas rojas indican daño superficial ilustrativo. El resto del fruto: superficie sin daño marcado. Fondo: excluido.</small>
-          </section>
-          <section className="card result-metric">
-            <span>Daño sobre superficie visible · {resultado.metodo === 'yolo-seg' ? 'YOLO-seg' : 'OpenCV heurístico'}</span>
-            <strong>{resultado.porcentaje.toFixed(1)} %</strong>
-            <div className="result-bar"><span style={{ width: `${Math.min(resultado.porcentaje, 100)}%` }} /></div>
-            <small>Proporción ilustrativa · No validada científicamente</small>
-          </section>
-          <section className="card">
-            <strong>● {NIVEL_TEXTO[resultado.nivel]} · Nivel ilustrativo</strong>
-            <div className="level-list"><span>○ Leve</span><span>● Moderado</span><span>◆ Severo</span></div>
-            <small>Clasificación visual de demostración. Umbrales pendientes de definición y validación por el laboratorio.</small>
-          </section>
-          <section className="card">
-            <h2>Áreas físicas</h2>
-            <p>Área total: No disponible</p>
-            <p>Área dañada: No disponible</p>
-            <small>No hay calibración de escala. No se reportan valores en cm².</small>
-          </section>
-          <button className="button button--primary button--wide" onClick={guardarAnalisis}>Guardar análisis</button>
-          <button className="button button--secondary button--wide" onClick={iniciarAnalisis}>Nuevo análisis</button>
-          <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Volver al historial</button>
+          <PageHeading title="Resultado del análisis" subtitle="Resultado generado por el servicio de visión para las fotografías seleccionadas." />
+          {mensajeError && <div className="notice notice--error" role="alert">{mensajeError}</div>}
+          <div className="result-layout">
+            <section className="card result-images">
+              <h2>{fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {tejido === 'pulpa' ? 'Pulpa' : tejido === 'cascara' ? 'Cáscara' : 'Exterior'}</h2>
+              <small>{resultado.fecha} · {resultado.metodo === 'yolo-seg' ? 'YOLO-seg' : 'OpenCV'}</small>
+              <div className="analysis-view-list">
+                {resultado.vistas.map((vista, index) => (
+                  <div className="analysis-view-row" key={`resultado-${index}`}>
+                    <div className="analysis-view-cell">
+                      <h3 className="image-label">Vista {index + 1} · original</h3>
+                      <Fruta fruto={fruto} src={vistasPrevias[index]} alt={`Vista original ${index + 1}`} />
+                    </div>
+                    <div className="analysis-view-cell">
+                      <h3 className="image-label">Vista {index + 1} · daño en rojo, contorno en verde</h3>
+                      <Fruta fruto={fruto} src={vista.imagen_resaltada} alt={`Contorno y zonas dañadas de la vista ${index + 1}`} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {resultado.posible_duplicado && (
+                <section className="card duplicate-confirmation" role="status">
+                  <strong>Vistas posiblemente similares</strong>
+                  <p>Confirma que sean lados complementarios del mismo fruto y no muestren zonas superpuestas. Las áreas se suman para estimar la superficie total.</p>
+                  {confirmacionVistas ? (
+                    <div className="confirmation-actions">
+                      <button className="button button--primary" onClick={() => setConfirmacionVistas(false)}>Confirmo que son lados complementarios</button>
+                      <button className="button button--secondary" onClick={editarResultadoActual}>Reemplazar fotografías</button>
+                    </div>
+                  ) : (
+                    <small>Confirmación registrada; revisa visualmente que no haya superposición.</small>
+                  )}
+                </section>
+              )}
+            </section>
+            <div className="result-summary">
+              <section className="card result-metric">
+                <span>Porcentaje de daño superficial</span>
+                <strong>{resultado.porcentaje.toFixed(2)} %</strong>
+                <div className="result-bar"><span style={{ width: `${Math.min(resultado.porcentaje, 100)}%` }} /></div>
+                <small>Área segmentada acumulada: {resultado.area_danio_px?.toLocaleString()} / {resultado.area_total_px?.toLocaleString()} px</small>
+                <small>El porcentaje combina las áreas segmentadas de las vistas contadas. No reconstruye la superficie 3D ni descuenta superposición geométrica; captura lados complementarios.</small>
+              </section>
+              <section className="card">
+                <strong>Grado {resultado.grado} · {NIVEL_TEXTO[resultado.nivel]}</strong>
+                <small>Rangos: 0%, 1–10%, 11–25%, 26–50%, 51–75% y 76–100%.</small>
+              </section>
+              <section className="card">
+                <h2>Áreas físicas</h2>
+                <p>Tamaño estimado: {resultado.calibracion_disponible ? `${resultado.tamano_ancho_cm} × ${resultado.tamano_alto_cm} cm` : 'Sin calibrar'}</p>
+                <p>Área total: {resultado.calibracion_disponible ? `${resultado.area_total_cm2} cm²` : 'Sin calibrar'}</p>
+                <p>Área dañada: {resultado.calibracion_disponible ? `${resultado.area_danio_cm2} cm²` : 'Sin calibrar'}</p>
+              </section>
+              {confirmacionEdicion && (
+                <section className="card save-confirmation" role="alertdialog" aria-labelledby="save-analysis-title" aria-describedby="save-analysis-description">
+                  <h2 id="save-analysis-title">Confirmar cambios del análisis</h2>
+                  <p id="save-analysis-description">Se guardarán las máscaras, las áreas y el grado recalculados en tu historial de Supabase. Las fotografías originales no se modifican.</p>
+                  <p><strong>{confirmacionEdicion.porcentaje.toFixed(2)} % · Grado {confirmacionEdicion.grado}</strong></p>
+                  <div className="confirmation-actions">
+                    <button className="button button--primary" disabled={cargando || confirmacionVistas} onClick={() => void guardarAnalisis(confirmacionEdicion)}>{cargando ? 'Guardando…' : 'Confirmar y guardar'}</button>
+                    <button className="button button--secondary" disabled={cargando} onClick={() => setConfirmacionEdicion(null)}>Seguir editando</button>
+                  </div>
+                </section>
+              )}
+              {!confirmacionEdicion && <button className="button button--secondary button--wide" onClick={editarResultadoActual}>Editar análisis</button>}
+              {!confirmacionEdicion && <button
+                className="button button--primary button--wide"
+                disabled={cargando || confirmacionVistas}
+                onClick={() => registroEnEdicion
+                  ? setConfirmacionEdicion(resultado)
+                  : void guardarAnalisis()}
+              >{cargando ? 'Guardando…' : registroEnEdicion ? 'Revisar y guardar cambios' : 'Guardar análisis'}</button>}
+              <button className="button button--secondary button--wide" onClick={iniciarAnalisis}>Nuevo análisis</button>
+              <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Volver al historial</button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {vista === 'editor' && resultado && (
+        <>
+          <PageHeading title="Editar análisis" subtitle="Ajusta manualmente las máscaras y guarda avances en el historial sin salir del editor." />
+          {mensajeError && <div className="notice notice--error" role="alert">{mensajeError}</div>}
+          {confirmacionVistas && (
+            <section className="card duplicate-confirmation" role="alertdialog">
+              <strong>Confirma que las dos vistas son complementarias</strong>
+              <p>Se detectó similitud entre las imágenes. El porcentaje se calcula sobre la suma de las áreas segmentadas; confirma que las vistas no se superponen.</p>
+              <div className="confirmation-actions">
+                <button className="button button--primary" onClick={() => setConfirmacionVistas(false)}>Confirmar vistas complementarias</button>
+                <button className="button button--secondary" onClick={() => { setConfirmacionEdicion(null); setResultado(null); setVista('captura') }}>Reemplazar fotografías</button>
+              </div>
+            </section>
+          )}
+          <div className="editor-layout">
+            <section className="card editor-workspace">
+            <h2>Editor manual · Vista {vistaEditor + 1}</h2>
+            <div className="editor-target" role="group" aria-label="Selecciona qué máscara editar">
+              <button className={`button ${objetivoEditor === 'fruto' ? 'button--primary' : 'button--secondary'}`} onClick={() => { setConfirmacionEdicion(null); setObjetivoEditor('fruto') }}>Editar contorno del fruto</button>
+              <button className={`button ${objetivoEditor === 'danio' ? 'button--primary' : 'button--secondary'}`} onClick={() => { setConfirmacionEdicion(null); setObjetivoEditor('danio') }}>Editar zonas dañadas</button>
+            </div>
+            {resultado.vistas.length > 1 && (
+              <div className="action-stack">
+                {resultado.vistas.map((_, index) => (
+                  <button className={`button ${vistaEditor === index ? 'button--primary' : 'button--secondary'}`} key={index} onClick={() => { setConfirmacionEdicion(null); setVistaEditor(index) }}>Editar vista {index + 1}</button>
+                ))}
+              </div>
+            )}
+            <p>{objetivoEditor === 'fruto'
+              ? 'Pincel agrega contorno y borrador lo quita. El área de daño se recorta automáticamente al nuevo contorno.'
+              : 'Pincel agrega daño y borrador lo quita. La edición queda limitada al contorno del fruto.'}</p>
+            <div className="editor-canvas-wrap" style={{ width: `${zoomEditor}%` }}>
+              <img src={vistasPrevias[vistaEditor]} alt="Original sin modificar" style={{ display: 'block', width: '100%', height: 'auto' }} />
+              <canvas ref={canvasContorno} aria-hidden="true" className="editor-canvas-outline" />
+              <canvas
+                ref={canvasEditor}
+                onPointerDown={comenzarTrazo}
+                onPointerMove={pintarMascara}
+                onPointerUp={terminarTrazo}
+                onPointerCancel={terminarTrazo}
+                onLostPointerCapture={terminarTrazo}
+                className={`editor-canvas editor-canvas--${objetivoEditor}`}
+              />
+            </div>
+            <label>Zoom {zoomEditor}%
+              <input type="range" min="100" max="250" value={zoomEditor} onChange={(event) => setZoomEditor(Number(event.target.value))} />
+            </label>
+            <label>Tamaño del pincel {tamanoPincel}px
+              <input type="range" min="4" max="80" value={tamanoPincel} onChange={(event) => setTamanoPincel(Number(event.target.value))} />
+            </label>
+            <div className="action-stack">
+              <button className={`button ${herramientaEditor === 'pincel' ? 'button--primary' : 'button--secondary'}`} onClick={() => setHerramientaEditor('pincel')}>{objetivoEditor === 'fruto' ? 'Agregar al contorno' : 'Agregar daño'}</button>
+              <button className={`button ${herramientaEditor === 'borrador' ? 'button--primary' : 'button--secondary'}`} onClick={() => setHerramientaEditor('borrador')}>{objetivoEditor === 'fruto' ? 'Quitar del contorno' : 'Borrar daño'}</button>
+              <button className="button button--secondary" disabled={posicionMascara <= 0} onClick={() => void restaurarMascara(posicionMascara - 1)}>Deshacer</button>
+              <button className="button button--secondary" disabled={posicionMascara >= historialMascara.length - 1} onClick={() => void restaurarMascara(posicionMascara + 1)}>Rehacer</button>
+            </div>
+            </section>
+            <div className="editor-side">
+              <section className="card editor-photos">
+                <h2>Fotografías del análisis</h2>
+                <p>Las fotografías originales no se alteran. Si quitas o reemplazas una vista, deberás completar las fotos requeridas y volver a analizar antes de guardar.</p>
+                <div className="photo-grid">
+                  {vistasPrevias.map((preview, index) => (
+                    <FotoEditable
+                      key={`editor-photo-${archivos[index]?.name ?? index}-${index}`}
+                      fruto={fruto}
+                      src={preview}
+                      alt={`Foto original para vista ${index + 1}`}
+                      etiqueta={`Vista ${index + 1}`}
+                      onRemove={() => quitarFoto(index)}
+                    />
+                  ))}
+                </div>
+                <label className="button button--secondary">
+                  Agregar o reemplazar fotografías
+                  <input hidden type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => void elegirArchivo(event)} />
+                </label>
+              </section>
+              {confirmacionEdicion && (
+                <section className="card save-confirmation" role="alertdialog" aria-labelledby="editor-save-title" aria-describedby="editor-save-description">
+                  <h2 id="editor-save-title">¿Aplicar estos cambios?</h2>
+                  <p id="editor-save-description">Se guardarán el nuevo contorno, las zonas dañadas y las métricas recalculadas en el historial. La imagen original permanecerá intacta.</p>
+                  <p><strong>{confirmacionEdicion.porcentaje.toFixed(2)} % · Grado {confirmacionEdicion.grado}</strong></p>
+                  <div className="confirmation-actions">
+                    <button className="button button--primary" disabled={cargando || confirmacionVistas} onClick={() => void guardarAnalisis(confirmacionEdicion)}>{cargando ? 'Guardando…' : 'Confirmar y guardar'}</button>
+                    <button className="button button--secondary" disabled={cargando || confirmacionVistas} onClick={() => void guardarAnalisis(confirmacionEdicion, true)}>{cargando ? 'Guardando…' : 'Guardar avance y seguir editando'}</button>
+                    <button className="button button--secondary" disabled={cargando} onClick={() => setConfirmacionEdicion(null)}>Seguir editando</button>
+                  </div>
+                </section>
+              )}
+              <button className="button button--primary button--wide" disabled={cargando} onClick={() => void guardarMascaraEditada()}>Recalcular y revisar cambios</button>
+              <button className="button button--secondary button--wide" disabled={cargando} onClick={() => irA(registroEnEdicion ? 'detalle' : 'resultado')}>Cancelar</button>
+            </div>
+          </div>
         </>
       )}
 
       {vista === 'guardado' && seleccionado && (
         <>
-          <PageHeading title="Análisis guardado" subtitle="La muestra se agregó al historial de tu laboratorio." />
+          <PageHeading title="Análisis guardado" subtitle="La muestra se agregó al historial remoto de tu laboratorio." />
           <section className="card saved-card">
             <div className="auth-success-icon" aria-hidden="true">✓</div>
             <h2>Guardado correcto</h2>
@@ -733,57 +1849,78 @@ function App() {
 
       {vista === 'historial' && (
         <>
-          <PageHeading title={registrosFiltrados.length ? 'Historial de análisis' : 'Historial vacío'} subtitle="Consulta y compara cada muestra de tu laboratorio. · Datos de demostración" />
+          <PageHeading title={registrosFiltrados.length ? 'Historial de análisis' : 'Historial vacío'} subtitle="Consulta y edita tus análisis guardados en Supabase." />
+          {mensajeError && <div className="notice notice--warning" role="status">{mensajeError}</div>}
           <section className="card filter-card">
             <label>Fecha <select value={filtroFecha} onChange={(e) => { setFiltroFecha(e.target.value as 'todos' | '7' | '30'); setPaginaHistorial(0) }} aria-label="Filtrar por fecha"><option value="todos">Todas las fechas</option><option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option></select></label>
             <label>Fruto <select value={filtroFruto} onChange={(e) => { setFiltroFruto(e.target.value as 'todos' | Fruto); setPaginaHistorial(0) }} aria-label="Filtrar por fruto"><option value="todos">Todos los frutos</option><option value="jitomate">Jitomate</option><option value="aguacate">Aguacate</option></select></label>
             <button className="button button--primary" onClick={iniciarAnalisis}>Nuevo análisis</button>
-            <button className="button button--secondary" onClick={exportar}>Exportar CSV</button>
+            <button className="button button--secondary" onClick={exportar} disabled={!registrosFiltrados.length}>Exportar Excel</button>
           </section>
-          <small className="helper-text">Niveles ilustrativos; umbrales pendientes de validación por laboratorio.</small>
-          {registrosFiltrados.length ? (
-            <section className="record-list">
-              {registrosPagina.map((registro) => <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} />)}
-              <small>{paginaHistorial * 3 + 1}–{Math.min((paginaHistorial + 1) * 3, registrosFiltrados.length)} de {registrosFiltrados.length} muestras · Hora local</small>
-              {registrosFiltrados.length > (paginaHistorial + 1) * 3 && <button className="button button--secondary" onClick={() => setPaginaHistorial((pagina) => pagina + 1)}>Siguiente página</button>}
-              {paginaHistorial > 0 && <button className="button button--secondary" onClick={() => setPaginaHistorial((pagina) => pagina - 1)}>Página anterior</button>}
-            </section>
-          ) : (
-            <section className="card empty-card">
-              <h2>Tu primera muestra empieza aquí</h2>
-              <p>◉ Sin registros · Escenario demo</p>
-              <p>Aún no hay análisis guardados en este escenario. Captura una fotografía de jitomate o aguacate para iniciar tu historial.</p>
-              <button className="button button--primary" onClick={iniciarAnalisis}>Nuevo análisis</button>
-            </section>
-          )}
+          <div className="history-results">
+            <small className="helper-text">Los análisis se sincronizan con Supabase; este navegador conserva una copia local.</small>
+            {registrosFiltrados.length ? (
+              <section className="record-list">
+                {registrosPagina.map((registro) => <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} onEdit={() => editarRegistro(registro)} />)}
+                <small>{paginaHistorial * 3 + 1}–{Math.min((paginaHistorial + 1) * 3, registrosFiltrados.length)} de {registrosFiltrados.length} muestras · Hora local</small>
+                {registrosFiltrados.length > (paginaHistorial + 1) * 3 && <button className="button button--secondary" onClick={() => setPaginaHistorial((pagina) => pagina + 1)}>Siguiente página</button>}
+                {paginaHistorial > 0 && <button className="button button--secondary" onClick={() => setPaginaHistorial((pagina) => pagina - 1)}>Página anterior</button>}
+              </section>
+            ) : (
+              <section className="card empty-card">
+                <h2>Tu primera muestra empieza aquí</h2>
+                <p>◉ Sin análisis guardados</p>
+                <p>Los resultados reales que guardes aparecerán en este historial.</p>
+                <button className="button button--primary" onClick={iniciarAnalisis}>Nuevo análisis</button>
+              </section>
+            )}
+          </div>
         </>
       )}
 
       {vista === 'detalle' && seleccionado && (
         <>
-          <PageHeading title="Detalle de registro" subtitle={`Muestra ${seleccionado.id} · Registro de demostración. · Datos de demostración`} />
-          <section className="card detail-images">
-            <h2>{seleccionado.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · Análisis de superficie</h2>
-            <small>Muestra {seleccionado.id} · {seleccionado.fecha}</small>
-            <small>Método: {seleccionado.metodo === 'yolo-seg' ? 'YOLO-seg' : seleccionado.metodo === 'opencv' ? 'OpenCV heurístico' : 'Dato de demostración'}</small>
-            <h3 className="image-label">Fotografía original</h3>
-            <Fruta fruto={seleccionado.fruto} src={seleccionado.imagen} alt="Fotografía original de la muestra" />
-            <h3 className="image-label">Imagen procesada</h3>
-            <Fruta fruto={seleccionado.fruto} src={seleccionado.imagenResaltada} alt="Imagen procesada de la muestra" />
-            <small>Las zonas rojas indican daño superficial ilustrativo. Fondo: excluido.</small>
-          </section>
-          <ResultMetric registro={seleccionado} />
-          <section className="card"><h2>Áreas físicas</h2><p>Área total: No disponible</p><p>Área dañada: No disponible</p><small>No hay calibración de escala.</small></section>
-          <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Volver al historial</button>
-          <button className="button button--primary button--wide" onClick={iniciarAnalisis}>Nuevo análisis</button>
-          <button className="button button--danger button--wide" onClick={() => irA('confirmar-eliminacion')}>Eliminar registro</button>
+          <PageHeading title="Detalle de registro" subtitle={`Muestra ${seleccionado.id} · ${seleccionado.fecha}`} />
+          <div className="detail-layout">
+            <section className="card detail-images">
+              <h2>{seleccionado.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {seleccionado.tipoTejido === 'pulpa' ? 'Pulpa' : seleccionado.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</h2>
+              <small>Método: {seleccionado.metodo === 'yolo-seg' ? 'YOLO-seg' : 'OpenCV'}</small>
+              <div className="analysis-view-list">
+                {(seleccionado.fotos ?? [seleccionado.imagen ?? '']).map((foto, index) => (
+                  <div className="analysis-view-row" key={`detail-${index}`}>
+                    <div className="analysis-view-cell">
+                      <h3 className="image-label">Vista {index + 1} · original</h3>
+                      <Fruta fruto={seleccionado.fruto} src={foto || undefined} alt={`Fotografía original vista ${index + 1}`} />
+                    </div>
+                    <div className="analysis-view-cell">
+                      <h3 className="image-label">Vista {index + 1} · daño en rojo, contorno en verde</h3>
+                      <Fruta fruto={seleccionado.fruto} src={seleccionado.resultadoCompleto?.vistas[index]?.imagen_resaltada ?? seleccionado.imagenResaltada} alt={`Contorno y zonas dañadas de la vista ${index + 1}`} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+            <div className="detail-summary">
+              <ResultMetric registro={seleccionado} />
+              <section className="card">
+                <h2>Mediciones físicas</h2>
+                <p>Tamaño: {seleccionado.calibracionDisponible ? `${seleccionado.tamanoAnchoCm} × ${seleccionado.tamanoAltoCm} cm` : 'Sin calibrar'}</p>
+                <p>Área total: {seleccionado.calibracionDisponible ? `${seleccionado.areaTotalCm2} cm²` : 'Sin calibrar'}</p>
+                <p>Área dañada: {seleccionado.calibracionDisponible ? `${seleccionado.areaDanioCm2} cm²` : 'Sin calibrar'}</p>
+              </section>
+              <button className="button button--primary button--wide" onClick={() => editarRegistro(seleccionado)}>Editar análisis</button>
+              <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Volver al historial</button>
+              <button className="button button--primary button--wide" onClick={iniciarAnalisis}>Nuevo análisis</button>
+              <button className="button button--danger button--wide" onClick={() => irA('confirmar-eliminacion')}>Eliminar registro</button>
+            </div>
+          </div>
         </>
       )}
 
       {vista === 'confirmar-eliminacion' && seleccionado && (
         <section className="card confirmation-card">
           <span className="confirmation-icon" aria-hidden="true">!</span>
-          <PageHeading title="¿Eliminar este registro?" subtitle={`Se eliminará la muestra ${seleccionado.id} del historial de demostración.`} />
+          <PageHeading title="¿Eliminar este registro?" subtitle={`Se eliminará la muestra ${seleccionado.id} del historial local.`} />
           <p>Esta acción no se puede deshacer.</p>
           <button className="button button--danger" onClick={eliminarRegistro}>Eliminar registro</button>
           <button className="button button--secondary" onClick={() => irA('detalle')}>Cancelar</button>
@@ -792,10 +1929,10 @@ function App() {
 
       {vista === 'estadisticas' && (
         <>
-          <PageHeading title="Estadísticas" subtitle="Resumen de las muestras del escenario de demostración." />
+          <PageHeading title="Estadísticas" subtitle="Resumen de tus análisis guardados." />
           <section className="metric-grid">
-            <article className="card metric-card"><span>Muestras analizadas</span><strong>{registros.length + 3}</strong><small>Datos de demo</small></article>
-            <article className="card metric-card"><span>Promedio de daño</span><strong>{promedio.toFixed(1)} %</strong><small>Estimación superficial</small></article>
+            <article className="card metric-card"><span>Muestras analizadas</span><strong>{registros.length}</strong><small>Análisis guardados</small></article>
+            <article className="card metric-card"><span>Promedio de daño</span><strong>{promedio.toFixed(2)} %</strong><small>Segmentación de la superficie visible</small></article>
           </section>
           <section className="card">
             <h2>Daño por fruto</h2>
@@ -810,7 +1947,7 @@ function App() {
 
       {vista === 'camara-denegada' && (
         <>
-          <PageHeading title="Cámara denegada" subtitle={`Captura de muestra · Paso 1 de 3 · ${fruto} seleccionado. · Datos de demostración`} />
+          <PageHeading title="Cámara denegada" subtitle={`Captura de muestra · Paso 1 de 3 · ${fruto} seleccionado.`} />
           <FruitSelector fruto={fruto} setFruto={setFruto} />
           <section className="card camera-card">
             <h2>Vista de cámara</h2>
@@ -830,7 +1967,7 @@ function App() {
 
       {vista === 'imagen-invalida' && (
         <>
-          <PageHeading title="Imagen inválida" subtitle={`Importación de fotografía · ${fruto} seleccionado. · Datos de demostración`} />
+          <PageHeading title="Imagen inválida" subtitle={`Importación de fotografía · ${fruto} seleccionado.`} />
           <section className="card">
             <h2>No se puede abrir la imagen</h2>
             <div className="notice notice--error"><strong>Formato de archivo no compatible</strong><br />{mensajeError || 'La imagen no pudo abrirse. No hay una previsualización ni un análisis disponible.'}</div>
@@ -844,7 +1981,7 @@ function App() {
 
       {vista === 'poca-luz' && (
         <>
-          <PageHeading title="Iluminación insuficiente" subtitle={`Revisión de fotografía · ${fruto} · Mejora la luz de la muestra. · Datos de demostración`} />
+          <PageHeading title="Iluminación insuficiente" subtitle={`Revisión de fotografía · ${fruto} · Mejora la luz de la muestra.`} />
           <section className="card"><h2>Fotografía con poca luz</h2><Fruta fruto={fruto} src={vistaPrevia ?? undefined} alt="Fotografía con iluminación insuficiente" /><small>Fotografía conservada para revisión.</small></section>
           <section className="card"><h2>Ajusta la iluminación</h2><div className="notice notice--warning"><strong>La superficie no se distingue bien</strong><br />Hay zonas oscuras que dificultan revisar el fruto. No se ha iniciado el análisis.</div><p>Usa luz difusa y uniforme. Evita sombras de la cámara, reflejos y focos directos. Mantén el fruto completo a unos 30 cm.</p><button className="button button--primary" onClick={repetirCaptura}>Repetir captura</button><label className="button button--secondary">Importar otra imagen<input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={elegirArchivo} /></label><button className="button button--secondary" onClick={() => irA('inicio')}>Cancelar</button></section>
         </>
@@ -872,7 +2009,7 @@ function App() {
             <div className="notice notice--error"><strong>Tu fotografía sigue disponible.</strong><br />{mensajeError}</div>
             <Fruta fruto={fruto} src={vistaPrevia ?? undefined} alt="Fotografía conservada para volver a intentar" />
             <p>Comprueba que la API esté iniciada y que tu dispositivo siga conectado a la red.</p>
-            <button className="button button--primary" disabled={cargando} onClick={analizar}>Reintentar análisis</button>
+            <button className="button button--primary" disabled={cargando} onClick={() => void analizar()}>Reintentar análisis</button>
             <button className="button button--secondary" onClick={() => irA('revision')}>Volver a revisar la fotografía</button>
             <button className="button button--secondary" onClick={() => irA('inicio')}>Cancelar</button>
           </section>
@@ -881,24 +2018,26 @@ function App() {
 
       {vista === 'error-analisis' && (
         <>
-          <PageHeading title="Error de análisis" subtitle="No hay un resultado disponible para esta muestra. · Datos de demostración" />
+          <PageHeading title="Error de análisis" subtitle="No hay un resultado disponible para esta muestra." />
           <section className="card"><h2>Fotografía disponible</h2><Fruta fruto={fruto} src={vistaPrevia ?? undefined} alt="Fotografía disponible para reintentar" /><small>La imagen se conserva en esta vista.</small></section>
-          <section className="card"><h2>No se pudo procesar</h2><div className="notice notice--error"><strong>El análisis no se completó</strong><br />{mensajeError || 'Intenta analizarla de nuevo o revisa que la imagen tenga buena iluminación.'}</div><small>No se muestran porcentajes ni niveles porque no hay un resultado. No se guardó un análisis.</small><button className="button button--primary" disabled={cargando} onClick={analizar}>Reintentar análisis</button><button className="button button--secondary" onClick={() => irA('captura')}>Volver a revisión</button><button className="button button--secondary" onClick={() => irA('captura')}>Repetir captura</button></section>
+          <section className="card"><h2>No se pudo procesar</h2><div className="notice notice--error"><strong>El análisis no se completó</strong><br />{mensajeError || 'Intenta analizarla de nuevo o revisa que la imagen tenga buena iluminación.'}</div><small>No se muestran porcentajes ni niveles porque no hay un resultado. No se guardó un análisis.</small><button className="button button--primary" disabled={cargando} onClick={() => void analizar()}>Reintentar análisis</button><button className="button button--secondary" onClick={() => irA('captura')}>Volver a revisión</button><button className="button button--secondary" onClick={() => irA('captura')}>Repetir captura</button></section>
         </>
       )}
 
       {vista === 'exportacion' && (
         <>
-          <PageHeading title="Exportación completada" subtitle="Historial de análisis · Exportación del conjunto de demostración." />
-          <div className="notice notice--success"><strong>✓ CSV preparado</strong><br />{exportInfo?.nombre ?? 'escala-historial.csv'} contiene {exportInfo?.cantidad ?? registrosFiltrados.length} registros de demostración.</div>
-          <p className="helper-text">El archivo se generó y descargó en este dispositivo. No se necesita una base de datos.</p>
-          <section className="card filter-card"><label>Fecha<select><option>Todas las fechas</option></select></label><label>Fruto<select><option>Todos los frutos</option></select></label><button className="button button--secondary" onClick={() => irA('historial')}>Volver al historial</button></section>
+          <PageHeading title="Exportación completada" subtitle="El historial guardado se exportó en este dispositivo." />
+          <div className="export-summary">
+            <div className="notice notice--success"><strong>✓ Archivo de Excel preparado</strong><br />{exportInfo?.nombre ?? 'escala-historial.xls'} contiene {exportInfo?.cantidad ?? registrosFiltrados.length} análisis guardados.</div>
+            <p className="helper-text">El archivo se generó y descargó en este dispositivo. No se necesita una base de datos.</p>
+            <section className="card"><button className="button button--secondary" onClick={() => irA('historial')}>Volver al historial</button></section>
+          </div>
           <section className="record-list">{registrosFiltrados.map((registro) => <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} />)}</section>
         </>
       )}
       </div>
 
-      <footer className="app-footer">Proyecto Escala · Segmentación heurística ilustrativa. Las cuentas se guardan en la base de datos; los análisis todavía son temporales.</footer>
+      <footer className="app-footer">Proyecto Escala · Análisis con OpenCV o YOLO-seg · Historial en Supabase y copia local en este navegador.</footer>
       </section>
 
       {!esAcceso && (
@@ -942,20 +2081,21 @@ function FruitSelector({ fruto, setFruto }: { fruto: Fruto; setFruto: (fruto: Fr
   )
 }
 
-function RecordCard({ registro, onClick }: { registro: Registro; onClick: () => void }) {
+function RecordCard({ registro, onClick, onEdit }: { registro: Registro; onClick: () => void; onEdit?: () => void }) {
   return (
     <article className="card record-card">
       <button className="record-main" onClick={onClick}>
         <Fruta fruto={registro.fruto} src={registro.imagen} alt="" />
-        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {registro.porcentaje.toFixed(1)} % · Demo</strong><small>{registro.id}</small><small>{registro.fecha}</small><small className={`level level--${registro.nivel}`}>● {NIVEL_TEXTO[registro.nivel]} · Ilustrativo</small></span>
+        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {registro.porcentaje.toFixed(2)} % · Grado {registro.grado ?? clasificarGrado(registro.porcentaje)}</strong><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small>{registro.id}</small><small>{registro.fecha}</small><small className={`level level--${registro.nivel}`}>● {NIVEL_TEXTO[registro.nivel]}</small></span>
       </button>
       <button className="button button--secondary" onClick={onClick}>Ver detalle</button>
+      {onEdit && <button className="button button--secondary" onClick={onEdit}>Editar análisis</button>}
     </article>
   )
 }
 
 function ResultMetric({ registro }: { registro: Registro }) {
-  return <section className="card result-metric"><span>Daño sobre superficie visible · Demo</span><strong>{registro.porcentaje.toFixed(1)} %</strong><div className="result-bar"><span style={{ width: `${Math.min(registro.porcentaje, 100)}%` }} /></div><small>Proporción ilustrativa · No validada científicamente</small><p>● {NIVEL_TEXTO[registro.nivel]} · Nivel ilustrativo</p></section>
+  return <section className="card result-metric"><span>Daño sobre superficie visible</span><strong>{registro.porcentaje.toFixed(2)} %</strong><div className="result-bar"><span style={{ width: `${Math.min(registro.porcentaje, 100)}%` }} /></div><p>Grado {registro.grado ?? clasificarGrado(registro.porcentaje)} · {NIVEL_TEXTO[registro.nivel]}</p></section>
 }
 
 export default App

@@ -32,10 +32,32 @@ Comprueba la sintaxis del backend y genera la compilacion de produccion del fron
 
 Se abren dos terminales: una para la API y otra para el frontend. Abrir <http://localhost:5173> en el navegador. La API responde en <http://localhost:8000/api/salud>.
 
-La interfaz incluye inicio, captura/importación, análisis, historial, detalle,
-estadísticas y estados de error. El historial parte de datos de demostración;
-los análisis guardados durante el uso permanecen solo en memoria y se pierden
-al recargar. No se configura ni se necesita una base de datos.
+La aplicación conserva sus pantallas de autenticación y análisis. Jitomate y
+aguacate con cáscara requieren dos vistas; aguacate con pulpa requiere una.
+El endpoint de análisis actual usa OpenCV por defecto y admite YOLO-seg si se
+configura un modelo entrenado.
+
+El historial de análisis, las imágenes originales y las máscaras se guardan en
+Supabase y las imágenes usan un bucket privado. El navegador conserva una copia
+local por usuario para consulta inmediata. El backend firma enlaces de lectura
+de corta duración y valida el propietario del análisis. La extensión aditiva
+del esquema está en [backend/storage_analysis.sql](backend/storage_analysis.sql);
+no altera las tablas existentes `usuarios`, `analisis` ni `tokens_recuperacion`.
+La medición física solo está disponible cuando se proporciona una referencia
+con longitud conocida y su medida en píxeles. Las dos vistas son una estimación
+de superficie visible; confirma que muestran lados complementarios para evitar
+contar una zona superpuesta dos veces. El editor manual conserva y permite
+corregir el contorno de cada vista y las zonas dañadas; vuelve a calcular las
+áreas y el porcentaje antes de pedir confirmación para guardar los cambios.
+
+Para acceso privado a imágenes configura `SUPABASE_URL` y
+`SUPABASE_SERVICE_ROLE_KEY` en `backend/.env`; la clave de servicio no debe
+colocarse en el frontend. El nombre del bucket por defecto es
+`escala-analisis`.
+
+Para recuperación de contraseña configura `FRONTEND_URL`, `RECUPERACION_MINUTOS`
+y las variables `SMTP_*` del archivo `backend/.env.example`. Si SMTP no está
+configurado, el sistema no envía el correo y no imprime el enlace ni el token.
 
 ## YOLO-seg opcional
 

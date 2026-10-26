@@ -3,8 +3,7 @@
 Configuración en .env (ver .env.example):
     SMTP_HOST, SMTP_PUERTO, SMTP_USUARIO, SMTP_CONTRASENA, SMTP_REMITENTE
 
-Sin SMTP_HOST no se envía nada: el contenido del correo se escribe en la consola del
-servidor para poder probar en local. En producción SMTP_HOST debe estar configurado.
+Sin SMTP_HOST no se envía nada. Configure un servidor SMTP para entregar el correo.
 """
 import logging
 import os
@@ -23,10 +22,7 @@ def enviar_correo(destino: str, asunto: str, texto: str, html: str | None = None
     """Envía un correo. Los errores se registran y no se propagan: quien lo llama
     responde igual exista o no la cuenta, y un fallo de SMTP no debe delatarlo."""
     if not smtp_configurado():
-        log.warning(
-            "SMTP no configurado: el correo NO se envió. Contenido para pruebas locales:\n"
-            "Para: %s\nAsunto: %s\n\n%s", destino, asunto, texto,
-        )
+        log.warning("SMTP no configurado: no se envió el correo transaccional.")
         return
 
     mensaje = EmailMessage()
@@ -54,5 +50,5 @@ def enviar_correo(destino: str, asunto: str, texto: str, html: str | None = None
                 if usuario:
                     servidor.login(usuario, contrasena)
                 servidor.send_message(mensaje)
-    except (smtplib.SMTPException, OSError):
-        log.exception("No se pudo enviar el correo a %s", destino)
+    except (smtplib.SMTPException, OSError) as error:
+        log.error("No se pudo enviar el correo transaccional (%s).", type(error).__name__)

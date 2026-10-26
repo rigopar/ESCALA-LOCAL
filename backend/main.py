@@ -1,4 +1,6 @@
 import base64
+import hashlib
+import json
 import os
 from functools import lru_cache
 from importlib import import_module
@@ -12,11 +14,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
 import auth
+import analisis
+from clasificacion import clasificar_grado, clasificar_nivel
 from database import estado_bd
 from errores import manejar_validacion
 
-app = FastAPI(title="Escala API - Demo")
+app = FastAPI(title="Escala API")
 app.include_router(auth.router)
+app.include_router(analisis.router)
 app.add_exception_handler(RequestValidationError, manejar_validacion)
 
 # En la demo se permite cualquier origen. En producción se debe restringir
@@ -29,7 +34,15 @@ app.add_middleware(
 )
 
 MAX_BYTES = 10 * 1024 * 1024  # 10 MB (RF-06)
+MAX_PIXELES = 20_000_000
+MIMES_IMAGEN = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
 FRUTOS = {"jitomate", "aguacate"}
+TIPOS_TEJIDO = {"exterior", "cascara", "pulpa"}
 ANALIZADOR = os.getenv("ESCALA_ANALYZER", "opencv").strip().lower()
 RUTA_MODELO_YOLO = Path(
     os.getenv(
@@ -41,14 +54,15 @@ CONFIANZA_YOLO = float(os.getenv("ESCALA_YOLO_CONF", "0.25"))
 
 
 def clasificar(porcentaje: float) -> str:
-    """Escala de daño (RF-12). Rangos pendientes de validar con el asesor."""
-    if porcentaje < 5:
-        return "sano"
-    if porcentaje < 15:
-        return "leve"
-    if porcentaje < 30:
-        return "moderado"
-    return "severo"
+    """Conserva el nivel textual de la API a partir del grado compartido."""
+    return clasificar_nivel(porcentaje)
+
+
+def _imagen_data_url(imagen: np.ndarray) -> str:
+    exito, png = cv2.imencode(".png", imagen)
+    if not exito:
+        raise HTTPException(500, "No se pudo generar la máscara del análisis.")
+    return "data:image/png;base64," + base64.b64encode(png).decode()
 
 
 @lru_cache(maxsize=1)
@@ -74,7 +88,7 @@ def cargar_modelo_yolo():
 
 def analizar_con_yolo(img: np.ndarray) -> dict:
     alto, ancho = img.shape[:2]
-    escala = 800 / max(alto, ancho)
+    escala = min(800 / max(alto, ancho), 1)
     if escala < 1:
         img = cv2.resize(img, None, fx=escala, fy=escala)
 
@@ -131,7 +145,9 @@ def analizar_con_yolo(img: np.ndarray) -> dict:
         raise HTTPException(422, "La máscara del fruto está vacía.")
 
     area_danio = cv2.countNonZero(candidatos_danio)
-    porcentaje = round(area_danio / area_total * 100, 2)
+    porcentaje = float(np.floor(area_danio / area_total * 100 * 100 + 0.5) / 100)
+    mascara_danio = candidatos_danio.copy()
+    _, _, ancho_fruto, alto_fruto = cv2.boundingRect(mascara_fruto)
 
     capa = img.copy()
     capa[candidatos_danio > 0] = (0, 0, 255)
@@ -147,6 +163,13 @@ def analizar_con_yolo(img: np.ndarray) -> dict:
         "nivel": clasificar(porcentaje),
         "area_total_px": area_total,
         "area_danio_px": area_danio,
+        "ancho_px": int(img.shape[1]),
+        "alto_px": int(img.shape[0]),
+        "ancho_fruto_px": int(ancho_fruto),
+        "alto_fruto_px": int(alto_fruto),
+        "escala_imagen": float(escala),
+        "mascara_fruto": _imagen_data_url(mascara_fruto),
+        "mascara_danio": _imagen_data_url(mascara_danio),
         "imagen_resaltada": "data:image/png;base64," + base64.b64encode(png).decode(),
         "metodo": "yolo-seg",
     }
@@ -155,7 +178,7 @@ def analizar_con_yolo(img: np.ndarray) -> dict:
 def analizar_imagen(img: np.ndarray) -> dict:
     # Reducir imágenes grandes para que el análisis sea rápido (RNF-02)
     alto, ancho = img.shape[:2]
-    escala = 800 / max(alto, ancho)
+    escala = min(800 / max(alto, ancho), 1)
     if escala < 1:
         img = cv2.resize(img, None, fx=escala, fy=escala)
 
@@ -242,7 +265,8 @@ def analizar_imagen(img: np.ndarray) -> dict:
     danio = danio_filtrado
 
     area_danio = cv2.countNonZero(danio)
-    porcentaje = round(area_danio / area_total * 100, 2)
+    porcentaje = float(np.floor(area_danio / area_total * 100 * 100 + 0.5) / 100)
+    _, _, ancho_fruto, alto_fruto = cv2.boundingRect(contorno)
 
     # Imagen con zonas dañadas resaltadas en rojo y contorno del fruto en verde (RF-13)
     capa = img.copy()
@@ -256,6 +280,13 @@ def analizar_imagen(img: np.ndarray) -> dict:
         "nivel": clasificar(porcentaje),
         "area_total_px": area_total,
         "area_danio_px": area_danio,
+        "ancho_px": int(img.shape[1]),
+        "alto_px": int(img.shape[0]),
+        "ancho_fruto_px": int(ancho_fruto),
+        "alto_fruto_px": int(alto_fruto),
+        "escala_imagen": float(escala),
+        "mascara_fruto": _imagen_data_url(mascara_fruto),
+        "mascara_danio": _imagen_data_url(danio),
         "imagen_resaltada": "data:image/png;base64," + base64.b64encode(png).decode(),
         "metodo": "opencv",
     }
@@ -273,19 +304,109 @@ def salud():
     }
 
 
+def _son_similares(imagen_a: np.ndarray, imagen_b: np.ndarray) -> bool:
+    def hash_perceptual(imagen: np.ndarray) -> np.ndarray:
+        gris = cv2.cvtColor(imagen, cv2.COLOR_BGR2GRAY)
+        reducido = cv2.resize(gris, (9, 8), interpolation=cv2.INTER_AREA)
+        return reducido[:, 1:] > reducido[:, :-1]
+
+    hash_a = hash_perceptual(imagen_a)
+    hash_b = hash_perceptual(imagen_b)
+    return int(np.count_nonzero(hash_a != hash_b)) <= 5
+
+
 @app.post("/api/analizar")
-async def analizar(fruto: str = Form(...), imagen: UploadFile = File(...)):
+async def analizar(
+    fruto: str = Form(...),
+    imagen: UploadFile | None = File(default=None),
+    imagenes: list[UploadFile] | None = File(default=None),
+    tipo_tejido: str = Form(default="exterior"),
+    calibracion_cm: float | None = Form(default=None),
+    calibracion_px: float | None = Form(default=None),
+    calibraciones_json: str | None = Form(default=None),
+):
     if fruto not in FRUTOS:
         raise HTTPException(400, "El tipo de fruto debe ser 'jitomate' o 'aguacate'.")
 
-    datos = await imagen.read()
-    if len(datos) > MAX_BYTES:
-        raise HTTPException(413, "La imagen supera el tamaño máximo de 10 MB.")
+    if tipo_tejido not in TIPOS_TEJIDO:
+        raise HTTPException(400, "El tipo de tejido no es válido.")
+    if fruto == "jitomate" and tipo_tejido != "exterior":
+        raise HTTPException(400, "El jitomate solo admite análisis exterior.")
+    if fruto == "aguacate" and tipo_tejido == "exterior":
+        raise HTTPException(400, "Seleccione Cáscara o Pulpa para el aguacate.")
 
-    # Decodificar el contenido real del archivo, no solo revisar la extensión (RNF-10)
-    img = cv2.imdecode(np.frombuffer(datos, np.uint8), cv2.IMREAD_COLOR)
-    if img is None:
-        raise HTTPException(400, "Formato no válido. Use una imagen JPG, PNG o WEBP.")
+    archivos = list(imagenes or [])
+    if imagen is not None:
+        archivos.append(imagen)
+    cantidad_esperada = 1 if fruto == "aguacate" and tipo_tejido == "pulpa" else 2
+    if len(archivos) != cantidad_esperada:
+        raise HTTPException(
+            400,
+            f"Este análisis requiere exactamente {cantidad_esperada} fotografía(s).",
+        )
+    calibraciones: list[dict[str, float | None]] | None = None
+    if calibraciones_json is not None:
+        try:
+            valores_calibracion = json.loads(calibraciones_json)
+        except json.JSONDecodeError as error:
+            raise HTTPException(400, "La calibración por vista no contiene JSON válido.") from error
+        if not isinstance(valores_calibracion, list) or len(valores_calibracion) != cantidad_esperada:
+            raise HTTPException(400, "Indica una calibración por cada fotografía.")
+        calibraciones = []
+        for valor in valores_calibracion:
+            if not isinstance(valor, dict):
+                raise HTTPException(400, "Una calibración por vista tiene un formato inválido.")
+            longitud_cm = valor.get("cm")
+            longitud_px = valor.get("px")
+            if (longitud_cm is None) != (longitud_px is None):
+                raise HTTPException(400, "Cada calibración requiere cm y píxeles.")
+            if longitud_cm is not None and (
+                isinstance(longitud_cm, bool) or isinstance(longitud_px, bool)
+                or not isinstance(longitud_cm, (int, float))
+                or not isinstance(longitud_px, (int, float))
+                or not np.isfinite(longitud_cm) or not np.isfinite(longitud_px)
+                or longitud_cm <= 0 or longitud_px <= 0
+            ):
+                raise HTTPException(400, "La calibración requiere valores positivos en cm y píxeles.")
+            calibraciones.append({"cm": longitud_cm, "px": longitud_px})
+        if calibracion_cm is not None or calibracion_px is not None:
+            raise HTTPException(400, "Usa calibración por vista o la calibración general, no ambas.")
+    else:
+        calibrada = calibracion_cm is not None or calibracion_px is not None
+        if calibrada and (
+            calibracion_cm is None or calibracion_px is None
+            or not np.isfinite(calibracion_cm) or not np.isfinite(calibracion_px)
+            or calibracion_cm <= 0 or calibracion_px <= 0
+        ):
+            raise HTTPException(400, "La calibración requiere valores positivos en cm y píxeles.")
+
+    datos_archivos: list[bytes] = []
+    imagenes_decodificadas: list[np.ndarray] = []
+    for archivo in archivos:
+        extension = (archivo.filename or "").lower().rsplit(".", 1)
+        extension = f".{extension[-1]}" if len(extension) == 2 else ""
+        mime = MIMES_IMAGEN.get(extension)
+        if mime is None or archivo.content_type not in (mime, "application/octet-stream", None):
+            raise HTTPException(400, "Formato no válido. Use una imagen JPG, PNG o WEBP.")
+        datos = await archivo.read(MAX_BYTES + 1)
+        if len(datos) > MAX_BYTES:
+            raise HTTPException(413, "Cada imagen debe tener un tamaño máximo de 10 MB.")
+        firma_valida = (
+            datos.startswith(b"\xff\xd8")
+            if mime == "image/jpeg"
+            else datos.startswith(b"\x89PNG\r\n\x1a\n")
+            if mime == "image/png"
+            else datos.startswith(b"RIFF") and datos[8:12] == b"WEBP"
+        )
+        if not firma_valida:
+            raise HTTPException(400, "La extensión de la imagen no coincide con su formato.")
+        imagen_decodificada = cv2.imdecode(np.frombuffer(datos, np.uint8), cv2.IMREAD_COLOR)
+        if imagen_decodificada is None:
+            raise HTTPException(400, "Formato no válido. Use una imagen JPG, PNG o WEBP.")
+        if imagen_decodificada.shape[0] * imagen_decodificada.shape[1] > MAX_PIXELES:
+            raise HTTPException(413, "La resolución de cada fotografía debe ser menor a 20 megapíxeles.")
+        datos_archivos.append(datos)
+        imagenes_decodificadas.append(imagen_decodificada)
 
     if ANALIZADOR == "opencv":
         funcion_analisis = analizar_imagen
@@ -297,7 +418,70 @@ async def analizar(fruto: str = Form(...), imagen: UploadFile = File(...)):
             "ESCALA_ANALYZER debe ser 'opencv' o 'yolo-seg'.",
         )
 
-    # El análisis usa CPU; se ejecuta en un hilo para no bloquear el servidor
-    resultado = await run_in_threadpool(funcion_analisis, img)
-    resultado["fruto"] = fruto
-    return resultado
+    vistas = await run_in_threadpool(
+        lambda: [funcion_analisis(img) for img in imagenes_decodificadas]
+    )
+    if calibraciones is not None:
+        for vista, calibracion in zip(vistas, calibraciones):
+            cm = calibracion["cm"]
+            px = calibracion["px"]
+            vista["cm_por_px"] = (
+                float(cm) / (float(px) * vista["escala_imagen"])
+                if cm is not None and px is not None else None
+            )
+    else:
+        calibrada = calibracion_cm is not None
+        for vista in vistas:
+            vista["cm_por_px"] = (
+                calibracion_cm / (calibracion_px * vista["escala_imagen"])
+                if calibrada and calibracion_cm is not None and calibracion_px is not None
+                else None
+            )
+    duplicado_exacto = (
+        len(datos_archivos) == 2
+        and hashlib.sha256(datos_archivos[0]).digest() == hashlib.sha256(datos_archivos[1]).digest()
+    )
+    duplicado_visual = (
+        len(imagenes_decodificadas) == 2
+        and _son_similares(imagenes_decodificadas[0], imagenes_decodificadas[1])
+    )
+    vistas_contadas = [0] if duplicado_exacto else list(range(len(vistas)))
+    area_total_px = sum(vistas[i]["area_total_px"] for i in vistas_contadas)
+    area_danio_px = sum(vistas[i]["area_danio_px"] for i in vistas_contadas)
+    porcentaje = float(np.floor(area_danio_px / area_total_px * 100 * 100 + 0.5) / 100)
+
+    areas_total_cm2: list[float] = []
+    areas_danio_cm2: list[float] = []
+    anchos_cm: list[float] = []
+    altos_cm: list[float] = []
+    calibracion_completa = all(vistas[indice]["cm_por_px"] is not None for indice in vistas_contadas)
+    if calibracion_completa:
+        for indice in vistas_contadas:
+            vista = vistas[indice]
+            cm_por_px = vista["cm_por_px"]
+            areas_total_cm2.append(vista["area_total_px"] * cm_por_px**2)
+            areas_danio_cm2.append(vista["area_danio_px"] * cm_por_px**2)
+            anchos_cm.append(vista["ancho_fruto_px"] * cm_por_px)
+            altos_cm.append(vista["alto_fruto_px"] * cm_por_px)
+
+    return {
+        "fruto": fruto,
+        "tipo_tejido": tipo_tejido,
+        "porcentaje": porcentaje,
+        "grado": clasificar_grado(porcentaje),
+        "nivel": clasificar(porcentaje),
+        "area_total_px": area_total_px,
+        "area_danio_px": area_danio_px,
+        "area_total_cm2": round(sum(areas_total_cm2), 2) if calibracion_completa else None,
+        "area_danio_cm2": round(sum(areas_danio_cm2), 2) if calibracion_completa else None,
+        "tamano_ancho_cm": round(max(anchos_cm), 2) if calibracion_completa else None,
+        "tamano_alto_cm": round(max(altos_cm), 2) if calibracion_completa else None,
+        "calibracion_disponible": calibracion_completa,
+        "calibracion_cm": calibracion_cm if calibraciones is None else None,
+        "calibracion_px": calibracion_px if calibraciones is None else None,
+        "posible_duplicado": duplicado_exacto or duplicado_visual,
+        "vistas_contadas": vistas_contadas,
+        "vistas": vistas,
+        "imagen_resaltada": vistas[0]["imagen_resaltada"],
+        "metodo": "yolo-seg" if ANALIZADOR == "yolo-seg" else "opencv",
+    }
