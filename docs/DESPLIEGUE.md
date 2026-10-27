@@ -47,6 +47,7 @@ desde la carpeta del proyecto, y los cambios solo se aplican después de un nuev
 | `FRONTEND_URL` | Sí | URL del frontend, sin diagonal al final. El enlace del correo de recuperación apunta aquí. |
 | `ESCALA_CORS_ORIGINS` | Sí | La misma URL del frontend. Cualquier otro origen es rechazado. |
 | `SMTP_HOST`, `SMTP_PUERTO`, `SMTP_USUARIO`, `SMTP_CONTRASENA`, `SMTP_REMITENTE` | Para recuperar contraseña | Sin `SMTP_HOST` el correo no se envía: solo queda escrito en los registros del servidor. |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` | Para guardar análisis | Almacenamiento privado de fotos y máscaras. La clave `service_role` solo va en el backend, nunca en el frontend. El bucket por defecto es `escala-analisis` y debe ser privado. |
 | `JWT_EXPIRACION_MINUTOS`, `RECUPERACION_MINUTOS` | No | Por defecto 60 y 30. |
 
 **Frontend (`escala-demo`)**
@@ -56,7 +57,8 @@ desde la carpeta del proyecto, y los cambios solo se aplican después de un nuev
 | `VITE_API_URL` | Sí | URL de la API, sin diagonal al final. Se integra al compilar. |
 
 Antes del primer despliegue con base de datos, las tablas deben existir en Supabase (`backend/schema.sql`
-o `python backend/crear_tablas.py` con `DATABASE_URL` apuntando a Supabase).
+o `python backend/crear_tablas.py` con `DATABASE_URL` apuntando a Supabase). Para guardar análisis también hay que
+ejecutar una vez `backend/storage_analysis.sql` en el SQL Editor de Supabase y crear el bucket privado de Storage.
 
 ## Paso 1. Entrar a Vercel desde la terminal
 
