@@ -24,11 +24,22 @@ app.include_router(auth.router)
 app.include_router(analisis.router)
 app.add_exception_handler(RequestValidationError, manejar_validacion)
 
-# En la demo se permite cualquier origen. En producción se debe restringir
-# al dominio del frontend (RIE-17).
+# Orígenes permitidos (RIE-17). Por defecto se acepta cualquiera, que es lo que
+# necesita la demo local. En el despliegue se define ESCALA_CORS_ORIGINS con el
+# dominio del frontend, por ejemplo "https://escala.vercel.app" (varios, separados
+# por comas). ESCALA_CORS_REGEX es opcional y sirve para las URL de vista previa
+# de Vercel, por ejemplo "https://escala-.*\.vercel\.app".
+ORIGENES_PERMITIDOS = [
+    origen.strip()
+    for origen in os.getenv("ESCALA_CORS_ORIGINS", "*").split(",")
+    if origen.strip()
+]
+REGEX_ORIGENES = os.getenv("ESCALA_CORS_REGEX") or None
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ORIGENES_PERMITIDOS,
+    allow_origin_regex=REGEX_ORIGENES,
     allow_methods=["*"],
     allow_headers=["*"],
 )

@@ -292,6 +292,28 @@ function mensajeDeError(error: unknown) {
   return error instanceof ErrorApi ? error.message : 'Ocurrió un error inesperado. Inténtalo de nuevo.'
 }
 
+// Vercel limita el cuerpo de una petición a 4.5 MB, y una foto de celular suele
+// pesar más. La API reduce la imagen a 800 px, así que enviar una copia de 1600 px
+// en JPEG no cambia el resultado y evita el error 413.
+const LIMITE_ENVIO = 3.5 * 1024 * 1024
+
+async function prepararParaEnvio(archivo: File): Promise<Blob> {
+  if (archivo.size <= LIMITE_ENVIO) return archivo
+  try {
+    const imagen = await createImageBitmap(archivo)
+    const escala = Math.min(1, 1600 / Math.max(imagen.width, imagen.height))
+    const lienzo = document.createElement('canvas')
+    lienzo.width = Math.round(imagen.width * escala)
+    lienzo.height = Math.round(imagen.height * escala)
+    lienzo.getContext('2d')?.drawImage(imagen, 0, 0, lienzo.width, lienzo.height)
+    imagen.close()
+    const reducida = await new Promise<Blob | null>((resolve) => lienzo.toBlob(resolve, 'image/jpeg', 0.9))
+    return reducida && reducida.size < archivo.size ? reducida : archivo
+  } catch {
+    return archivo
+  }
+}
+
 function esNivel(valor: unknown): valor is Nivel {
   return valor === 'sano' || valor === 'leve' || valor === 'moderado' || valor === 'severo'
 }
@@ -628,7 +650,10 @@ function App() {
     const datos = new FormData()
     datos.append('fruto', fruto)
     datos.append('tipo_tejido', tejido)
-    archivos.forEach((file) => datos.append('imagenes', file))
+    for (const file of archivos) {
+      const preparada = await prepararParaEnvio(file)
+      datos.append('imagenes', preparada, preparada === file ? file.name : 'foto.jpg')
+    }
     if (calibracionesActivas.some(({ cm, px }) => cm.trim() && px.trim())) {
       datos.append('calibraciones_json', JSON.stringify(calibracionesActivas.map(({ cm, px }) => ({
         cm: cm.trim() ? Number(cm) : null,
