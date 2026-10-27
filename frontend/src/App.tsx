@@ -114,18 +114,17 @@ function registroEnCacheLocal(registro: Registro) {
   )
 }
 
-function clasificarGrado(porcentaje: number) {
+function clasificarGrado(porcentaje: number, fruto: Fruto = 'jitomate') {
   const valor = Math.round(Math.min(100, Math.max(0, porcentaje)) * 100) / 100
   if (valor === 0) return 0
-  if (valor <= 10) return 1
-  if (valor <= 25) return 2
-  if (valor <= 50) return 3
-  if (valor <= 75) return 4
-  return 5
+  const limites = fruto === 'aguacate' ? [25, 50, 75] : [10, 25, 50, 75]
+  const indice = limites.findIndex((limite) => valor <= limite)
+  return indice === -1 ? limites.length + 1 : indice + 1
 }
 
-function nivelDesdeGrado(grado: number): Nivel {
+function nivelDesdeGrado(grado: number, fruto: Fruto = 'jitomate'): Nivel {
   if (grado === 0) return 'sano'
+  if (fruto === 'aguacate') return grado === 1 ? 'leve' : grado === 2 ? 'moderado' : 'severo'
   if (grado <= 2) return 'leve'
   if (grado === 3) return 'moderado'
   return 'severo'
@@ -670,7 +669,7 @@ function App() {
       const nuevoResultado: Resultado = {
         porcentaje: body.porcentaje,
         grado: body.grado,
-        nivel: esNivel(body.nivel) ? body.nivel : nivelDesdeGrado(body.grado),
+        nivel: esNivel(body.nivel) ? body.nivel : nivelDesdeGrado(body.grado, fruto),
         imagen_resaltada: body.imagen_resaltada,
         metodo: body.metodo === 'yolo-seg' ? 'yolo-seg' : 'opencv',
         fecha: new Date().toLocaleString('es-MX'),
@@ -807,7 +806,7 @@ function App() {
         registro.fruto,
         registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior',
         registro.porcentaje.toFixed(2),
-        String(registro.grado ?? clasificarGrado(registro.porcentaje)),
+        String(registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)),
         registro.calibracionDisponible ? String(registro.areaTotalCm2 ?? '') : 'Sin calibrar',
         registro.calibracionDisponible ? String(registro.areaDanioCm2 ?? '') : 'Sin calibrar',
         registro.fecha,
@@ -1146,8 +1145,8 @@ function App() {
         ...resultado,
         vistas,
         porcentaje,
-        grado: clasificarGrado(porcentaje),
-        nivel: nivelDesdeGrado(clasificarGrado(porcentaje)),
+        grado: clasificarGrado(porcentaje, fruto),
+        nivel: nivelDesdeGrado(clasificarGrado(porcentaje, fruto), fruto),
         area_total_px: areaTotalPx,
         area_danio_px: areaDaniadaPx,
         area_total_cm2: areaTotalCm2,
@@ -2086,7 +2085,7 @@ function RecordCard({ registro, onClick, onEdit }: { registro: Registro; onClick
     <article className="card record-card">
       <button className="record-main" onClick={onClick}>
         <Fruta fruto={registro.fruto} src={registro.imagen} alt="" />
-        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {registro.porcentaje.toFixed(2)} % · Grado {registro.grado ?? clasificarGrado(registro.porcentaje)}</strong><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small>{registro.id}</small><small>{registro.fecha}</small><small className={`level level--${registro.nivel}`}>● {NIVEL_TEXTO[registro.nivel]}</small></span>
+        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {registro.porcentaje.toFixed(2)} % · Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)}</strong><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small>{registro.id}</small><small>{registro.fecha}</small><small className={`level level--${registro.nivel}`}>● {NIVEL_TEXTO[registro.nivel]}</small></span>
       </button>
       <button className="button button--secondary" onClick={onClick}>Ver detalle</button>
       {onEdit && <button className="button button--secondary" onClick={onEdit}>Editar análisis</button>}
@@ -2095,7 +2094,7 @@ function RecordCard({ registro, onClick, onEdit }: { registro: Registro; onClick
 }
 
 function ResultMetric({ registro }: { registro: Registro }) {
-  return <section className="card result-metric"><span>Daño sobre superficie visible</span><strong>{registro.porcentaje.toFixed(2)} %</strong><div className="result-bar"><span style={{ width: `${Math.min(registro.porcentaje, 100)}%` }} /></div><p>Grado {registro.grado ?? clasificarGrado(registro.porcentaje)} · {NIVEL_TEXTO[registro.nivel]}</p></section>
+  return <section className="card result-metric"><span>Daño sobre superficie visible</span><strong>{registro.porcentaje.toFixed(2)} %</strong><div className="result-bar"><span style={{ width: `${Math.min(registro.porcentaje, 100)}%` }} /></div><p>Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)} · {NIVEL_TEXTO[registro.nivel]}</p></section>
 }
 
 export default App

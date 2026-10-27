@@ -215,9 +215,9 @@ def _validar_resultado(
     porcentaje = math.floor(danio_px / total_px * 10000 + 0.5) / 100
     if abs(porcentaje - _numero(resultado, "porcentaje")) > 0.01:
         raise HTTPException(422, "El porcentaje no coincide con las máscaras del resultado.")
-    if resultado.get("grado") != clasificar_grado(porcentaje):
+    if resultado.get("grado") != clasificar_grado(porcentaje, fruto):
         raise HTTPException(422, "El grado no coincide con el porcentaje del resultado.")
-    if resultado.get("nivel") != clasificar_nivel(porcentaje):
+    if resultado.get("nivel") != clasificar_nivel(porcentaje, fruto):
         raise HTTPException(422, "El nivel no coincide con el porcentaje del resultado.")
     calibrada = resultado.get("calibracion_disponible")
     if not isinstance(calibrada, bool):
@@ -246,7 +246,7 @@ def _validar_resultado(
     if resultado.get("metodo") not in {"opencv", "yolo-seg"}:
         raise HTTPException(422, "El método de análisis no es válido.")
     resultado["porcentaje"] = porcentaje
-    resultado["grado"] = clasificar_grado(porcentaje)
+    resultado["grado"] = clasificar_grado(porcentaje, fruto)
     resultado["area_total_px"] = total_px
     resultado["area_danio_px"] = danio_px
     resultado["vistas_contadas"] = contadas

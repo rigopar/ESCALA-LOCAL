@@ -1,0 +1,167 @@
+"""Respuesta de POST /api/analizar con imágenes válidas (RF-10, RF-11, RF-12, RNF-02)."""
+import base64
+import time
+
+import cv2
+import numpy as np
+
+from clasificacion import clasificar_grado, clasificar_nivel
+from tests.conftest import a_bytes, archivo, enviar, foto_fruto
+
+
+def _png(data_url: str) -> np.ndarray:
+    assert data_url.startswith("data:image/png;base64,")
+    crudo = base64.b64decode(data_url.split(",", 1)[1])
+    imagen = cv2.imdecode(np.frombuffer(crudo, np.uint8), cv2.IMREAD_UNCHANGED)
+    assert imagen is not None
+    return imagen
+
+
+def _jitomate(client, **kw):
+    fotos = [archivo(foto_fruto(manchas=2, semilla=1)), archivo(foto_fruto(manchas=1, semilla=2))]
+    return enviar(client, "jitomate", fotos, tipo_tejido="exterior", **kw)
+
+
+def test_jitomate_dos_fotos_devuelve_resultado_completo(client):
+    r = _jitomate(client)
+    assert r.status_code == 200, r.text
+    cuerpo = r.json()
+    for campo in ("fruto", "tipo_tejido", "porcentaje", "grado", "nivel", "area_total_px",
+                  "area_danio_px", "vistas", "vistas_contadas", "imagen_resaltada", "metodo"):
+        assert campo in cuerpo
+    assert cuerpo["fruto"] == "jitomate"
+    assert len(cuerpo["vistas"]) == 2
+    assert cuerpo["vistas_contadas"] == [0, 1]
+    assert 0 <= cuerpo["porcentaje"] <= 100
+    assert cuerpo["metodo"] == "opencv"
+
+
+def test_porcentaje_es_la_suma_de_areas_de_las_dos_vistas(client):
+    cuerpo = _jitomate(client).json()
+    total = sum(v["area_total_px"] for v in cuerpo["vistas"])
+    danio = sum(v["area_danio_px"] for v in cuerpo["vistas"])
+    assert cuerpo["area_total_px"] == total
+    assert cuerpo["area_danio_px"] == danio
+    assert abs(cuerpo["porcentaje"] - danio / total * 100) <= 0.01
+
+
+def test_grado_y_nivel_corresponden_al_porcentaje(client):
+    cuerpo = _jitomate(client).json()
+    assert cuerpo["grado"] == clasificar_grado(cuerpo["porcentaje"], "jitomate")
+    assert cuerpo["nivel"] == clasificar_nivel(cuerpo["porcentaje"], "jitomate")
+
+
+def test_mascaras_son_png_con_las_mismas_dimensiones(client):
+    for vista in _jitomate(client).json()["vistas"]:
+        fruto = _png(vista["mascara_fruto"])
+        danio = _png(vista["mascara_danio"])
+        resaltada = _png(vista["imagen_resaltada"])
+        assert fruto.shape[:2] == danio.shape[:2] == resaltada.shape[:2]
+        assert (vista["alto_px"], vista["ancho_px"]) == fruto.shape[:2]
+        assert cv2.countNonZero(fruto if fruto.ndim == 2 else fruto[:, :, 0]) == vista["area_total_px"]
+
+
+def test_el_danio_queda_dentro_del_fruto(client):
+    for vista in _jitomate(client).json()["vistas"]:
+        fruto = _png(vista["mascara_fruto"])
+        danio = _png(vista["mascara_danio"])
+        fuera = cv2.bitwise_and(danio, cv2.bitwise_not(fruto))
+        assert cv2.countNonZero(fuera) == 0
+        assert vista["area_danio_px"] <= vista["area_total_px"]
+
+
+def test_fruto_sano_da_cero_por_ciento(client):
+    fotos = [archivo(foto_fruto(manchas=0, semilla=1)), archivo(foto_fruto(manchas=0, semilla=2))]
+    cuerpo = enviar(client, "jitomate", fotos, tipo_tejido="exterior").json()
+    assert cuerpo["porcentaje"] == 0
+    assert cuerpo["grado"] == 0
+    assert cuerpo["nivel"] == "sano"
+
+
+def _png_fruto(manchas: int, semilla: int):
+    # PNG (sin pérdida): el analizador actual depende de bordes nítidos y la
+    # compresión JPEG los suaviza, así que aquí se prueba solo la lógica del porcentaje.
+    return archivo(a_bytes(foto_fruto(manchas=manchas, semilla=semilla), ".png"), f"f{semilla}.png")
+
+
+def test_mas_manchas_dan_mayor_porcentaje(client):
+    sano = enviar(client, "jitomate", [_png_fruto(0, 1), _png_fruto(0, 2)], tipo_tejido="exterior").json()["porcentaje"]
+    poco = enviar(client, "jitomate", [_png_fruto(1, 1), _png_fruto(1, 2)], tipo_tejido="exterior").json()["porcentaje"]
+    mucho = enviar(client, "jitomate", [_png_fruto(3, 1), _png_fruto(3, 2)], tipo_tejido="exterior").json()["porcentaje"]
+    assert sano == 0
+    assert 0 < poco < mucho
+
+
+def test_aguacate_pulpa_con_una_foto(client):
+    r = enviar(client, "aguacate", [archivo(foto_fruto(manchas=2))], tipo_tejido="pulpa")
+    assert r.status_code == 200, r.text
+    cuerpo = r.json()
+    assert cuerpo["tipo_tejido"] == "pulpa"
+    assert len(cuerpo["vistas"]) == 1
+    assert cuerpo["vistas_contadas"] == [0]
+
+
+def test_aguacate_cascara_con_dos_fotos(client):
+    fotos = [archivo(foto_fruto(manchas=1, semilla=1)), archivo(foto_fruto(manchas=2, semilla=2))]
+    r = enviar(client, "aguacate", fotos, tipo_tejido="cascara")
+    assert r.status_code == 200, r.text
+    assert len(r.json()["vistas"]) == 2
+
+
+def test_aguacate_usa_su_propia_escala(client):
+    cuerpo = enviar(client, "aguacate", [archivo(foto_fruto(manchas=2))], tipo_tejido="pulpa").json()
+    assert cuerpo["grado"] == clasificar_grado(cuerpo["porcentaje"], "aguacate")
+    assert cuerpo["grado"] <= 4
+
+
+def test_misma_foto_dos_veces_se_detecta_como_duplicado(client):
+    foto = foto_fruto(manchas=2)
+    cuerpo = enviar(client, "jitomate", [archivo(foto), archivo(foto)], tipo_tejido="exterior").json()
+    assert cuerpo["posible_duplicado"] is True
+    assert cuerpo["vistas_contadas"] == [0]
+
+
+def test_el_resultado_es_repetible(client):
+    a = _jitomate(client).json()
+    b = _jitomate(client).json()
+    assert a["porcentaje"] == b["porcentaje"]
+    assert a["area_danio_px"] == b["area_danio_px"]
+
+
+def test_calibracion_general_calcula_centimetros(client):
+    cuerpo = _jitomate(client, calibracion_cm="5", calibracion_px="100").json()
+    assert cuerpo["calibracion_disponible"] is True
+    assert cuerpo["area_total_cm2"] > 0
+    assert cuerpo["area_danio_cm2"] <= cuerpo["area_total_cm2"]
+    assert all(v["cm_por_px"] and v["cm_por_px"] > 0 for v in cuerpo["vistas"])
+
+
+def test_calibracion_por_vista(client):
+    cal = '[{"cm": 5, "px": 100}, {"cm": 10, "px": 100}]'
+    cuerpo = _jitomate(client, calibraciones_json=cal).json()
+    cm0, cm1 = (v["cm_por_px"] for v in cuerpo["vistas"])
+    assert cm1 > cm0  # la segunda foto tiene más cm por píxel
+
+
+def test_sin_calibracion_no_hay_medidas_fisicas(client):
+    cuerpo = _jitomate(client).json()
+    assert cuerpo["calibracion_disponible"] is False
+    assert cuerpo["area_total_cm2"] is None
+    assert cuerpo["area_danio_cm2"] is None
+
+
+def test_formatos_png_y_webp_aceptados(client):
+    for extension in (".png", ".webp"):
+        fotos = [archivo(a_bytes(foto_fruto(manchas=1, semilla=s), extension), f"f{s}{extension}") for s in (1, 2)]
+        r = enviar(client, "jitomate", fotos, tipo_tejido="exterior")
+        assert r.status_code == 200, (extension, r.text)
+
+
+def test_imagen_grande_se_analiza_a_tiempo(client):
+    """RNF-02: el análisis de una imagen debe responder en 10 segundos o menos."""
+    grande = foto_fruto(ancho=3000, alto=4000, manchas=3)
+    inicio = time.perf_counter()
+    r = enviar(client, "aguacate", [archivo(grande)], tipo_tejido="pulpa")
+    duracion = time.perf_counter() - inicio
+    assert r.status_code == 200, r.text
+    assert duracion <= 10, f"tardó {duracion:.1f} s"
