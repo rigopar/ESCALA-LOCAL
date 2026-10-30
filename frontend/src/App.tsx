@@ -770,7 +770,11 @@ function App() {
       datos.append('fruto', fruto)
       datos.append('tipo_tejido', tejido)
       datos.append('resultado_json', JSON.stringify(resultadoGuardar))
-      archivos.forEach((archivo) => datos.append('imagenes', archivo))
+      // Misma reducción que al analizar: Vercel rechaza peticiones de más de 4.5 MB (error 413).
+      for (const archivo of archivos) {
+        const preparada = await prepararParaEnvio(archivo)
+        datos.append('imagenes', preparada, preparada === archivo ? archivo.name : 'foto.jpg')
+      }
       const serverId = anterior?.serverId
       const persistido = await peticionConSesion<Registro>(
         serverId ? `/api/analisis/${serverId}` : '/api/analisis',
