@@ -114,18 +114,17 @@ function registroEnCacheLocal(registro: Registro) {
   )
 }
 
-function clasificarGrado(porcentaje: number) {
+function clasificarGrado(porcentaje: number, fruto: Fruto = 'jitomate') {
   const valor = Math.round(Math.min(100, Math.max(0, porcentaje)) * 100) / 100
   if (valor === 0) return 0
-  if (valor <= 10) return 1
-  if (valor <= 25) return 2
-  if (valor <= 50) return 3
-  if (valor <= 75) return 4
-  return 5
+  const limites = fruto === 'aguacate' ? [25, 50, 75] : [10, 25, 50, 75]
+  const indice = limites.findIndex((limite) => valor <= limite)
+  return indice === -1 ? limites.length + 1 : indice + 1
 }
 
-function nivelDesdeGrado(grado: number): Nivel {
+function nivelDesdeGrado(grado: number, fruto: Fruto = 'jitomate'): Nivel {
   if (grado === 0) return 'sano'
+  if (fruto === 'aguacate') return grado === 1 ? 'leve' : grado === 2 ? 'moderado' : 'severo'
   if (grado <= 2) return 'leve'
   if (grado === 3) return 'moderado'
   return 'severo'
@@ -291,6 +290,28 @@ function iniciales(nombre: string) {
 
 function mensajeDeError(error: unknown) {
   return error instanceof ErrorApi ? error.message : 'Ocurrió un error inesperado. Inténtalo de nuevo.'
+}
+
+// Vercel limita el cuerpo de una petición a 4.5 MB, y una foto de celular suele
+// pesar más. La API reduce la imagen a 800 px, así que enviar una copia de 1600 px
+// en JPEG no cambia el resultado y evita el error 413.
+const LIMITE_ENVIO = 3.5 * 1024 * 1024
+
+async function prepararParaEnvio(archivo: File): Promise<Blob> {
+  if (archivo.size <= LIMITE_ENVIO) return archivo
+  try {
+    const imagen = await createImageBitmap(archivo)
+    const escala = Math.min(1, 1600 / Math.max(imagen.width, imagen.height))
+    const lienzo = document.createElement('canvas')
+    lienzo.width = Math.round(imagen.width * escala)
+    lienzo.height = Math.round(imagen.height * escala)
+    lienzo.getContext('2d')?.drawImage(imagen, 0, 0, lienzo.width, lienzo.height)
+    imagen.close()
+    const reducida = await new Promise<Blob | null>((resolve) => lienzo.toBlob(resolve, 'image/jpeg', 0.9))
+    return reducida && reducida.size < archivo.size ? reducida : archivo
+  } catch {
+    return archivo
+  }
 }
 
 function esNivel(valor: unknown): valor is Nivel {
@@ -629,7 +650,10 @@ function App() {
     const datos = new FormData()
     datos.append('fruto', fruto)
     datos.append('tipo_tejido', tejido)
-    archivos.forEach((file) => datos.append('imagenes', file))
+    for (const file of archivos) {
+      const preparada = await prepararParaEnvio(file)
+      datos.append('imagenes', preparada, preparada === file ? file.name : 'foto.jpg')
+    }
     if (calibracionesActivas.some(({ cm, px }) => cm.trim() && px.trim())) {
       datos.append('calibraciones_json', JSON.stringify(calibracionesActivas.map(({ cm, px }) => ({
         cm: cm.trim() ? Number(cm) : null,
@@ -670,7 +694,7 @@ function App() {
       const nuevoResultado: Resultado = {
         porcentaje: body.porcentaje,
         grado: body.grado,
-        nivel: esNivel(body.nivel) ? body.nivel : nivelDesdeGrado(body.grado),
+        nivel: esNivel(body.nivel) ? body.nivel : nivelDesdeGrado(body.grado, fruto),
         imagen_resaltada: body.imagen_resaltada,
         metodo: body.metodo === 'yolo-seg' ? 'yolo-seg' : 'opencv',
         fecha: new Date().toLocaleString('es-MX'),
@@ -746,7 +770,11 @@ function App() {
       datos.append('fruto', fruto)
       datos.append('tipo_tejido', tejido)
       datos.append('resultado_json', JSON.stringify(resultadoGuardar))
-      archivos.forEach((archivo) => datos.append('imagenes', archivo))
+      // Misma reducción que al analizar: Vercel rechaza peticiones de más de 4.5 MB (error 413).
+      for (const archivo of archivos) {
+        const preparada = await prepararParaEnvio(archivo)
+        datos.append('imagenes', preparada, preparada === archivo ? archivo.name : 'foto.jpg')
+      }
       const serverId = anterior?.serverId
       const persistido = await peticionConSesion<Registro>(
         serverId ? `/api/analisis/${serverId}` : '/api/analisis',
@@ -807,7 +835,7 @@ function App() {
         registro.fruto,
         registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior',
         registro.porcentaje.toFixed(2),
-        String(registro.grado ?? clasificarGrado(registro.porcentaje)),
+        String(registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)),
         registro.calibracionDisponible ? String(registro.areaTotalCm2 ?? '') : 'Sin calibrar',
         registro.calibracionDisponible ? String(registro.areaDanioCm2 ?? '') : 'Sin calibrar',
         registro.fecha,
@@ -1146,8 +1174,8 @@ function App() {
         ...resultado,
         vistas,
         porcentaje,
-        grado: clasificarGrado(porcentaje),
-        nivel: nivelDesdeGrado(clasificarGrado(porcentaje)),
+        grado: clasificarGrado(porcentaje, fruto),
+        nivel: nivelDesdeGrado(clasificarGrado(porcentaje, fruto), fruto),
         area_total_px: areaTotalPx,
         area_danio_px: areaDaniadaPx,
         area_total_cm2: areaTotalCm2,
@@ -2086,7 +2114,7 @@ function RecordCard({ registro, onClick, onEdit }: { registro: Registro; onClick
     <article className="card record-card">
       <button className="record-main" onClick={onClick}>
         <Fruta fruto={registro.fruto} src={registro.imagen} alt="" />
-        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {registro.porcentaje.toFixed(2)} % · Grado {registro.grado ?? clasificarGrado(registro.porcentaje)}</strong><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small>{registro.id}</small><small>{registro.fecha}</small><small className={`level level--${registro.nivel}`}>● {NIVEL_TEXTO[registro.nivel]}</small></span>
+        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {registro.porcentaje.toFixed(2)} % · Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)}</strong><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small>{registro.id}</small><small>{registro.fecha}</small><small className={`level level--${registro.nivel}`}>● {NIVEL_TEXTO[registro.nivel]}</small></span>
       </button>
       <button className="button button--secondary" onClick={onClick}>Ver detalle</button>
       {onEdit && <button className="button button--secondary" onClick={onEdit}>Editar análisis</button>}
@@ -2095,7 +2123,7 @@ function RecordCard({ registro, onClick, onEdit }: { registro: Registro; onClick
 }
 
 function ResultMetric({ registro }: { registro: Registro }) {
-  return <section className="card result-metric"><span>Daño sobre superficie visible</span><strong>{registro.porcentaje.toFixed(2)} %</strong><div className="result-bar"><span style={{ width: `${Math.min(registro.porcentaje, 100)}%` }} /></div><p>Grado {registro.grado ?? clasificarGrado(registro.porcentaje)} · {NIVEL_TEXTO[registro.nivel]}</p></section>
+  return <section className="card result-metric"><span>Daño sobre superficie visible</span><strong>{registro.porcentaje.toFixed(2)} %</strong><div className="result-bar"><span style={{ width: `${Math.min(registro.porcentaje, 100)}%` }} /></div><p>Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)} · {NIVEL_TEXTO[registro.nivel]}</p></section>
 }
 
 export default App

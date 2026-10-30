@@ -1,0 +1,11 @@
+# Archivos que no hace falta subir a Vercel (datos de entrenamiento, pruebas y utilidades de desarrollo).
+datasets/
+runs/
+models/*.pt
+__pycache__/
+train_yolo_seg.py
+requirements-yolo.txt
+YOLO_SEGMENTATION.md
+tests/
+pytest.ini
+requirements-dev.txt
