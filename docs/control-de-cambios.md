@@ -181,13 +181,13 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Verificación:** compilación del frontend sin errores.
 **Pendiente:** despliegue y prueba.
 
-## CC-012 · Datos de la cuenta en la barra superior
+## CC-012 · Barra superior sin etiqueta repetida
 
 **Rama:** `feature/ajustes-ui` (mismo PR #17)
 
 | # | Cambio | Dónde | Motivo |
 |---|---|---|---|
-| 1 | La etiqueta "ANÁLISIS" se sustituye por el nombre y el correo del usuario junto a su avatar (se oculta en pantallas angostas) | Barra superior | La etiqueta no informaba nada y el avatar solo mostraba una inicial |
+| 1 | Se quita la etiqueta "ANÁLISIS"; arriba queda solo el avatar con el menú de cuenta | Barra superior | La etiqueta no informaba nada. Se probó mostrar nombre y correo arriba, pero ya aparecen en la barra lateral junto a "Salir", así que se dejó solo ahí |
 
 **Verificación:** compilación del frontend sin errores.
 **Pendiente:** despliegue y prueba.

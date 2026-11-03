@@ -549,8 +549,3 @@ label.button { cursor: pointer; }
 
 /* Reemplazar una foto en particular */
 .photo-replace { margin-top: 8px; min-height: 38px; padding: 0 12px; font-size: 12px; }
-
-.account-name { display: flex; flex-direction: column; text-align: right; line-height: 1.2; max-width: 220px; }
-.account-name strong { font-size: 0.85rem; color: var(--ink, #12372a); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.account-name small { font-size: 0.72rem; color: #5f6f68; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 900px) { .account-name { display: none; } }
