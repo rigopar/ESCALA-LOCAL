@@ -15,6 +15,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-008 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
 | CC-009 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
 | CC-010 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
+| CC-011 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -165,4 +166,16 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | 2 | "Seguir editando" pasa a "Volver al editor", "Guardar avance y seguir editando" a "Guardar y seguir editando" y "Cancelar" a "Salir sin guardar" | Editor de análisis | Los nombres se parecían y no decían si guardaban o no |
 
 **Verificación:** compilación y lint del frontend sin errores.
+**Pendiente:** despliegue y prueba.
+
+## CC-011 · Coherencia al capturar y reemplazar fotografías
+
+**Rama:** `feature/ajustes-ui` (mismo PR #17)
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Con todas las fotos completas ya no aparecen "Capturar siguiente vista" ni "Importar siguiente vista"; salen "Analizar muestra" (o "Reintentar análisis" si hubo error) y "Cambiar fotografías" | Pantalla de captura | Tras un error de análisis (por ejemplo, imagen desenfocada) se volvía a ofrecer capturar una vista que no existe |
+| 2 | En el editor, cada foto tiene "Reemplazar esta foto"; el botón general pasa a "Agregar fotografía faltante" y solo aparece si falta una vista | Editor de análisis | "Agregar o reemplazar fotografías" borraba las dos fotos y dejaba solo la nueva |
+
+**Verificación:** compilación del frontend sin errores.
 **Pendiente:** despliegue y prueba.

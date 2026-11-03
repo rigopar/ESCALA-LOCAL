@@ -1663,20 +1663,29 @@ function App() {
                   onReplace={(event) => void elegirArchivo(event, false, index)}
                 />
               ))}
-              <label className="button button--primary">
-                {archivos.length ? 'Capturar siguiente vista' : 'Capturar fotografía'}
-                <input hidden type="file" accept={FORMATOS_ACEPTADOS} capture="environment" onChange={(event) => void elegirArchivo(event, true)} />
-              </label>
-              {archivos.length === 0 ? (
-                <label className="button button--secondary">
-                  Importar {cantidadFotos === 2 ? 'fotografías' : 'fotografía'}
-                  <input hidden type="file" accept={FORMATOS_ACEPTADOS} multiple={cantidadFotos > 1} onChange={(event) => void elegirArchivo(event)} />
-                </label>
+              {archivos.length >= cantidadFotos ? (
+                <>
+                  <button className="button button--primary" disabled={cargando} onClick={() => void analizar()}>{mensajeError ? 'Reintentar análisis' : 'Analizar muestra'}</button>
+                  <button className="button button--secondary" onClick={repetirCaptura}>Cambiar fotografías</button>
+                </>
               ) : (
-                <label className="button button--secondary">
-                  Importar siguiente vista
-                  <input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={(event) => void elegirArchivo(event, true)} />
-                </label>
+                <>
+                  <label className="button button--primary">
+                    {archivos.length ? 'Capturar siguiente vista' : 'Capturar fotografía'}
+                    <input hidden type="file" accept={FORMATOS_ACEPTADOS} capture="environment" onChange={(event) => void elegirArchivo(event, true)} />
+                  </label>
+                  {archivos.length === 0 ? (
+                    <label className="button button--secondary">
+                      Importar {cantidadFotos === 2 ? 'fotografías' : 'fotografía'}
+                      <input hidden type="file" accept={FORMATOS_ACEPTADOS} multiple={cantidadFotos > 1} onChange={(event) => void elegirArchivo(event)} />
+                    </label>
+                  ) : (
+                    <label className="button button--secondary">
+                      Importar siguiente vista
+                      <input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={(event) => void elegirArchivo(event, true)} />
+                    </label>
+                  )}
+                </>
               )}
               {avisoAnalisis && <div className="notice notice--warning" role="status">{avisoAnalisis}</div>}
               {mensajeError && <div className="notice notice--error" role="alert">{mensajeError}</div>}
@@ -1932,13 +1941,16 @@ function App() {
                       alt={`Foto original para vista ${index + 1}`}
                       etiqueta={`Vista ${index + 1}`}
                       onRemove={() => quitarFoto(index)}
+                      onReplace={(event) => void elegirArchivo(event, false, index)}
                     />
                   ))}
                 </div>
-                <label className="button button--secondary">
-                  Agregar o reemplazar fotografías
-                  <input hidden type="file" accept={FORMATOS_ACEPTADOS} multiple onChange={(event) => void elegirArchivo(event)} />
-                </label>
+                {archivos.length < cantidadFotos && (
+                  <label className="button button--secondary">
+                    Agregar fotografía faltante
+                    <input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={(event) => void elegirArchivo(event, true)} />
+                  </label>
+                )}
               </section>
               {confirmacionEdicion && (
                 <section className="card save-confirmation" role="alertdialog" aria-labelledby="editor-save-title" aria-describedby="editor-save-description">
