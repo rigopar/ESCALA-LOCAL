@@ -73,6 +73,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | 2 | El tipo de tejido del aguacate (Cáscara / Pulpa) pasa de lista desplegable a dos botones con su descripción | Captura de muestra | Más claro y rápido de elegir |
 
 | 3 | Las fotos de más de 12 megapíxeles se reducen a 1600 px antes de enviarlas; los píxeles de la calibración se ajustan con la misma proporción | Frontend (`prepararParaEnvio`) | Al probar en la demo, una foto HEIF de cámara (más de 20 MP al convertirla) fue rechazada por la API |
+| 4 | El límite de peso por foto baja de 3.5 MB a 1 MB, y la reducción prueba varias calidades hasta cumplirlo | Frontend (`prepararParaEnvio`) | El aguacate de cáscara y el jitomate envían dos fotos; dos fotos de 3.5 MB superaban los 4.5 MB que permite Vercel y la demo mostraba "Conexión perdida" |
 
 **Impacto:** la librería de conversión (unos 800 KB comprimidos) se descarga solo cuando se elige una foto HEIF. La API no cambia; recibe JPG.
 **Verificación:** conversión probada en Chromium con un archivo HEIC real (900×1200 px); compilación y lint sin errores.

@@ -292,9 +292,6 @@ function mensajeDeError(error: unknown) {
   return error instanceof ErrorApi ? error.message : 'Ocurrió un error inesperado. Inténtalo de nuevo.'
 }
 
-// Vercel limita el cuerpo de una petición a 4.5 MB, y una foto de celular suele
-// pesar más. La API reduce la imagen a 800 px, así que enviar una copia de 1600 px
-// en JPEG no cambia el resultado y evita el error 413.
 // Los navegadores de escritorio no abren HEIF/HEIC (formato de iPhone y de muchas cámaras),
 // así que se convierte a JPG en el navegador antes de mostrarla y enviarla.
 const FORMATOS_ACEPTADOS = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif'
@@ -310,7 +307,12 @@ async function convertirHeifAJpg(archivo: File): Promise<File> {
   return new File([jpg], `${archivo.name.replace(/\.(heic|heif)$/i, '')}.jpg`, { type: 'image/jpeg' })
 }
 
-const LIMITE_ENVIO = 3.5 * 1024 * 1024
+// Vercel limita el cuerpo de una petición a 4.5 MB, y una foto de celular suele
+// pesar más. La API reduce la imagen a 800 px, así que enviar una copia de 1600 px
+// en JPEG no cambia el resultado y evita el error 413.
+// Se aplica a cada foto: el aguacate de cáscara y el jitomate envían dos, y Vercel rechaza
+// la petición completa si pasa de 4.5 MB.
+const LIMITE_ENVIO = 1 * 1024 * 1024
 
 // La API rechaza fotos de 20 megapíxeles o más (una foto de iPhone de 48 MP, por ejemplo).
 const LIMITE_MEGAPIXELES = 12
@@ -332,7 +334,12 @@ async function prepararParaEnvio(archivo: File): Promise<{ blob: Blob; factor: n
     lienzo.getContext('2d')?.drawImage(imagen, 0, 0, lienzo.width, lienzo.height)
     const ancho = imagen.width
     imagen.close()
-    const reducida = await new Promise<Blob | null>((resolve) => lienzo.toBlob(resolve, 'image/jpeg', 0.9))
+    let reducida: Blob | null = null
+    for (const calidad of [0.9, 0.8, 0.7]) {
+      const intento = await new Promise<Blob | null>((resolve) => lienzo.toBlob(resolve, 'image/jpeg', calidad))
+      if (intento && (!reducida || intento.size < reducida.size)) reducida = intento
+      if (intento && intento.size <= LIMITE_ENVIO) break
+    }
     return reducida && (demasiadoGrande || reducida.size < archivo.size)
       ? { blob: reducida, factor: lienzo.width / ancho }
       : { blob: archivo, factor: 1 }
