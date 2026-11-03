@@ -549,3 +549,12 @@ label.button { cursor: pointer; }
 
 /* Reemplazar una foto en particular */
 .photo-replace { margin-top: 8px; min-height: 38px; padding: 0 12px; font-size: 12px; }
+
+.help-wrap { position: relative; }
+.help-trigger { min-height: 32px; padding: 0 12px; border: 1px solid var(--line, #e3eae5); border-radius: 999px; background: #fff; color: #23664f; font-size: 12px; font-weight: 650; cursor: pointer; }
+.help-trigger:hover { background: #eef5f1; }
+.help-popover { position: absolute; z-index: 6; top: 42px; right: 0; display: grid; gap: 10px; width: min(320px, calc(100vw - 32px)); padding: 16px; border: 1px solid var(--line, #e3eae5); border-radius: 12px; background: #fff; box-shadow: 0 12px 32px #0b302826; }
+.help-popover strong { color: #17382f; font-size: 14px; }
+.help-popover ul { margin: 0; padding-left: 18px; color: #3d5a4f; font-size: 13px; line-height: 1.5; }
+.help-popover .button { text-align: center; text-decoration: none; }
+.help-popover small { color: #5f6f68; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }

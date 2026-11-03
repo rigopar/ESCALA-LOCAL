@@ -101,6 +101,19 @@ type Registro = {
   resultadoCompleto?: Resultado
 }
 
+const CORREO_SOPORTE = 'escala.itt.soporte@gmail.com'
+
+function enlaceReporte(nombre: string, correo: string, pantalla: string, error: string) {
+  const cuerpo = [
+    'Describe aquí lo que pasó:', '', '', '--- Datos para el equipo (no los borres) ---',
+    `Usuario: ${nombre} (${correo})`,
+    `Fecha: ${new Date().toLocaleString('es-MX')}`,
+    `Pantalla: ${pantalla}`,
+    error ? `Mensaje mostrado: ${error}` : '',
+  ].filter((linea, i) => linea !== '' || i < 3).join('\n')
+  return `mailto:${CORREO_SOPORTE}?subject=${encodeURIComponent('Problema en Escala')}&body=${encodeURIComponent(cuerpo)}`
+}
+
 const REGISTROS_POR_PAGINA = 10
 const SIN_REGISTROS: Registro[] = []
 const DB_NAME = 'escala-analisis'
@@ -453,6 +466,7 @@ function App() {
   const [paginaHistorial, setPaginaHistorial] = useState(0)
   const [detalleDesdeHistorial, setDetalleDesdeHistorial] = useState(true)
   const [menuAbierto, setMenuAbierto] = useState(false)
+  const [ayudaAbierta, setAyudaAbierta] = useState(false)
   const [cargando, setCargando] = useState(false)
   const [mensajeError, setMensajeError] = useState('')
   const [exportInfo, setExportInfo] = useState<{ nombre: string; cantidad: number } | null>(null)
@@ -1420,6 +1434,22 @@ function App() {
             </button>
             <div className="breadcrumbs"><span>Laboratorio</span><span aria-hidden="true">/</span><strong>Supervisión y calidad</strong></div>
             <div className="header-actions">
+              <div className="help-wrap">
+                <button className="help-trigger" onClick={() => setAyudaAbierta((abierta) => !abierta)} aria-expanded={ayudaAbierta}>Ayuda</button>
+                {ayudaAbierta && (
+                  <div className="help-popover" role="dialog" aria-label="Ayuda">
+                    <strong>Consejos para la fotografía</strong>
+                    <ul>
+                      <li>Luz difusa y uniforme, sin reflejos ni sombras.</li>
+                      <li>El fruto completo dentro del marco, a unos 30 cm.</li>
+                      <li>Celular quieto para que la imagen salga enfocada.</li>
+                      <li>Fondo liso y claro.</li>
+                    </ul>
+                    <a className="button button--secondary" href={enlaceReporte(usuario?.nombre ?? '', usuario?.correo ?? '', vista, mensajeError)}>Reportar un problema</a>
+                    <small>También puedes escribirnos a <a href={`mailto:${CORREO_SOPORTE}`}>{CORREO_SOPORTE}</a></small>
+                  </div>
+                )}
+              </div>
               <button className="account-trigger" onClick={() => setMenuAbierto((abierto) => !abierto)} aria-label={`Cuenta de ${usuario?.nombre ?? ''}`} title={usuario?.correo}>{iniciales(usuario?.nombre ?? '')}</button>
               <button className="menu-trigger" onClick={() => setMenuAbierto((abierto) => !abierto)} aria-expanded={menuAbierto}>
                 Menú <span aria-hidden="true">☰</span>

@@ -17,6 +17,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-010 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 | CC-011 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 | CC-012 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
+| CC-013 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -189,5 +190,18 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 |---|---|---|---|
 | 1 | Se quita la etiqueta "ANÁLISIS"; arriba queda solo el avatar con el menú de cuenta | Barra superior | La etiqueta no informaba nada. Se probó mostrar nombre y correo arriba, pero ya aparecen en la barra lateral junto a "Salir", así que se dejó solo ahí |
 
+**Verificación:** compilación del frontend sin errores.
+**Pendiente:** despliegue y prueba.
+
+## CC-013 · Botón de ayuda y correo de soporte
+
+**Rama:** `feature/ajustes-ui` (mismo PR #17)
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Botón "Ayuda" en la barra superior con consejos para la fotografía y "Reportar un problema" | Barra superior | El usuario no tenía cómo avisar de un problema con la foto o con el sistema |
+| 2 | "Reportar un problema" abre un correo a `escala.itt.soporte@gmail.com` con asunto, usuario, fecha, pantalla y mensaje de error ya escritos | Barra superior | El equipo recibe los datos necesarios sin pedirlos al usuario |
+
+**Nota:** solo se usa la dirección (pública). La contraseña de la cuenta no se guarda en el repositorio. Para que la app envíe correos de recuperación desde esa cuenta hay que configurar las variables `SMTP_*` en Vercel con una contraseña de aplicación (pendiente, lo hace el equipo).
 **Verificación:** compilación del frontend sin errores.
 **Pendiente:** despliegue y prueba.
