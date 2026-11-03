@@ -12,7 +12,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-005 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · mejorado en CC-006 |
 | CC-006 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
 | CC-007 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
-| CC-008 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
+| CC-008 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -136,4 +136,5 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | 2 | Prueba nueva: con una foto nítida y una borrosa, el error indica "Vista 2" | Backend (`tests/`) | Cubrir el comportamiento |
 
 **Verificación:** 89 pruebas del backend pasan.
-**Pendiente:** despliegue y prueba.
+**Desplegado:** 2026-11-03, API en Vercel.
+**Pendiente:** prueba con las fotos que fallaban.
