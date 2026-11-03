@@ -8,7 +8,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-001 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · en revisión |
 | CC-002 | 2026-11-03 | Docente (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
 | CC-003 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente probar con fotos reales |
-| CC-004 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente probar con fotos HEIF reales |
+| CC-004 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue de la corrección |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -72,8 +72,10 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | 1 | La app acepta fotos HEIF/HEIC; se convierten a JPG en el navegador antes de mostrarlas y enviarlas | Frontend (`App.tsx`, dependencia `heic-to`) | La mayoría de las fotos recolectadas están en HEIF |
 | 2 | El tipo de tejido del aguacate (Cáscara / Pulpa) pasa de lista desplegable a dos botones con su descripción | Captura de muestra | Más claro y rápido de elegir |
 
+| 3 | Las fotos de más de 12 megapíxeles se reducen a 1600 px antes de enviarlas; los píxeles de la calibración se ajustan con la misma proporción | Frontend (`prepararParaEnvio`) | Al probar en la demo, una foto HEIF de cámara (más de 20 MP al convertirla) fue rechazada por la API |
+
 **Impacto:** la librería de conversión (unos 800 KB comprimidos) se descarga solo cuando se elige una foto HEIF. La API no cambia; recibe JPG.
 **Verificación:** conversión probada en Chromium con un archivo HEIC real (900×1200 px); compilación y lint sin errores.
 **Observación (sin cambio):** el análisis con OpenCV no detecta las manchas pequeñas del aguacate (0.00 %). Se probaron umbrales más sensibles con las capturas y no mejoran de forma confiable; la solución es el modelo YOLO entrenado con el etiquetado de daño en Roboflow.
-**Desplegado:** 2026-11-03, frontend en Vercel.
-**Pendiente:** prueba con fotos HEIF reales.
+**Desplegado:** primera parte (HEIF y selector) el 2026-11-03; la reducción de fotos grandes queda pendiente de despliegue.
+**Pendiente:** prueba con fotos HEIF reales tras el despliegue.

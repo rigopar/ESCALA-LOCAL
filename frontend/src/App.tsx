@@ -312,20 +312,32 @@ async function convertirHeifAJpg(archivo: File): Promise<File> {
 
 const LIMITE_ENVIO = 3.5 * 1024 * 1024
 
-async function prepararParaEnvio(archivo: File): Promise<Blob> {
-  if (archivo.size <= LIMITE_ENVIO) return archivo
+// La API rechaza fotos de 20 megapíxeles o más (una foto de iPhone de 48 MP, por ejemplo).
+const LIMITE_MEGAPIXELES = 12
+
+// Devuelve la foto lista para enviar y cuánto se redujo (1 = sin cambios), para ajustar
+// los píxeles de la calibración, que el usuario mide sobre la foto original.
+async function prepararParaEnvio(archivo: File): Promise<{ blob: Blob; factor: number }> {
   try {
     const imagen = await createImageBitmap(archivo)
+    const demasiadoGrande = imagen.width * imagen.height > LIMITE_MEGAPIXELES * 1_000_000
+    if (archivo.size <= LIMITE_ENVIO && !demasiadoGrande) {
+      imagen.close()
+      return { blob: archivo, factor: 1 }
+    }
     const escala = Math.min(1, 1600 / Math.max(imagen.width, imagen.height))
     const lienzo = document.createElement('canvas')
     lienzo.width = Math.round(imagen.width * escala)
     lienzo.height = Math.round(imagen.height * escala)
     lienzo.getContext('2d')?.drawImage(imagen, 0, 0, lienzo.width, lienzo.height)
+    const ancho = imagen.width
     imagen.close()
     const reducida = await new Promise<Blob | null>((resolve) => lienzo.toBlob(resolve, 'image/jpeg', 0.9))
-    return reducida && reducida.size < archivo.size ? reducida : archivo
+    return reducida && (demasiadoGrande || reducida.size < archivo.size)
+      ? { blob: reducida, factor: lienzo.width / ancho }
+      : { blob: archivo, factor: 1 }
   } catch {
-    return archivo
+    return { blob: archivo, factor: 1 }
   }
 }
 
@@ -700,14 +712,16 @@ function App() {
     const datos = new FormData()
     datos.append('fruto', fruto)
     datos.append('tipo_tejido', tejido)
+    const factores: number[] = []
     for (const file of archivos) {
-      const preparada = await prepararParaEnvio(file)
-      datos.append('imagenes', preparada, preparada === file ? file.name : 'foto.jpg')
+      const { blob, factor } = await prepararParaEnvio(file)
+      factores.push(factor)
+      datos.append('imagenes', blob, blob === file ? file.name : 'foto.jpg')
     }
     if (calibracionesActivas.some(({ cm, px }) => cm.trim() && px.trim())) {
-      datos.append('calibraciones_json', JSON.stringify(calibracionesActivas.map(({ cm, px }) => ({
+      datos.append('calibraciones_json', JSON.stringify(calibracionesActivas.map(({ cm, px }, indice) => ({
         cm: cm.trim() ? Number(cm) : null,
-        px: px.trim() ? Number(px) : null,
+        px: px.trim() ? Number(px) * (factores[indice] ?? 1) : null,
       }))))
     }
 
@@ -822,8 +836,8 @@ function App() {
       datos.append('resultado_json', JSON.stringify(resultadoGuardar))
       // Misma reducción que al analizar: Vercel rechaza peticiones de más de 4.5 MB (error 413).
       for (const archivo of archivos) {
-        const preparada = await prepararParaEnvio(archivo)
-        datos.append('imagenes', preparada, preparada === archivo ? archivo.name : 'foto.jpg')
+        const { blob } = await prepararParaEnvio(archivo)
+        datos.append('imagenes', blob, blob === archivo ? archivo.name : 'foto.jpg')
       }
       const serverId = anterior?.serverId
       const persistido = await peticionConSesion<Registro>(
