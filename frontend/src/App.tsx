@@ -1667,10 +1667,17 @@ function App() {
                 {archivos.length ? 'Capturar siguiente vista' : 'Capturar fotografía'}
                 <input hidden type="file" accept={FORMATOS_ACEPTADOS} capture="environment" onChange={(event) => void elegirArchivo(event, true)} />
               </label>
-              <label className="button button--secondary">
-                Importar {cantidadFotos === 2 ? 'fotografías' : 'fotografía'}
-                <input hidden type="file" accept={FORMATOS_ACEPTADOS} multiple onChange={(event) => void elegirArchivo(event)} />
-              </label>
+              {archivos.length === 0 ? (
+                <label className="button button--secondary">
+                  Importar {cantidadFotos === 2 ? 'fotografías' : 'fotografía'}
+                  <input hidden type="file" accept={FORMATOS_ACEPTADOS} multiple={cantidadFotos > 1} onChange={(event) => void elegirArchivo(event)} />
+                </label>
+              ) : (
+                <label className="button button--secondary">
+                  Importar siguiente vista
+                  <input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={(event) => void elegirArchivo(event, true)} />
+                </label>
+              )}
               {avisoAnalisis && <div className="notice notice--warning" role="status">{avisoAnalisis}</div>}
               {mensajeError && <div className="notice notice--error" role="alert">{mensajeError}</div>}
             </section>

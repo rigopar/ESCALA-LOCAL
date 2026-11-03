@@ -10,7 +10,8 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-003 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente probar con fotos reales |
 | CC-004 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente confirmar la corrección del 413 |
 | CC-005 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · mejorado en CC-006 |
-| CC-006 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente probar con las fotos originales |
+| CC-006 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · ajuste en CC-007 |
+| CC-007 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -111,3 +112,14 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Límite:** en fondos con viñeteo todavía puede quedar un pequeño halo pegado al fruto. El análisis puede corregirse con "Editar análisis".
 **Desplegado:** 2026-11-03, frontend y API en Vercel.
 **Pendiente:** prueba con las fotos originales.
+
+## CC-007 · Importar la siguiente vista sin perder la primera
+
+**Rama:** `feature/ajustes-ui` (mismo PR #17)
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Con una foto ya cargada, el botón de importar pasa a "Importar siguiente vista" y agrega la foto sin borrar la anterior; "Importar fotografías" solo aparece cuando no hay ninguna | Frontend, captura de muestra | Importar con una foto cargada reemplazaba todo el conjunto, lo que no coincidía con "Capturar siguiente vista" |
+
+**Verificación:** compilación y lint del frontend sin errores.
+**Pendiente:** despliegue y prueba.
