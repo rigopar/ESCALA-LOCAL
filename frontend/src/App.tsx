@@ -1420,7 +1420,7 @@ function App() {
             </button>
             <div className="breadcrumbs"><span>Laboratorio</span><span aria-hidden="true">/</span><strong>Supervisión y calidad</strong></div>
             <div className="header-actions">
-              <span className="demo-badge">ANÁLISIS</span>
+              <span className="account-name"><strong>{usuario?.nombre}</strong><small>{usuario?.correo}</small></span>
               <button className="account-trigger" onClick={() => setMenuAbierto((abierto) => !abierto)} aria-label={`Cuenta de ${usuario?.nombre ?? ''}`} title={usuario?.correo}>{iniciales(usuario?.nombre ?? '')}</button>
               <button className="menu-trigger" onClick={() => setMenuAbierto((abierto) => !abierto)} aria-expanded={menuAbierto}>
                 Menú <span aria-hidden="true">☰</span>

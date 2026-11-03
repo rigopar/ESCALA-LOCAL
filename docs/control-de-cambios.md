@@ -16,6 +16,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-009 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
 | CC-010 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 | CC-011 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
+| CC-012 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -176,6 +177,17 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 |---|---|---|---|
 | 1 | Con todas las fotos completas ya no aparecen "Capturar siguiente vista" ni "Importar siguiente vista"; salen "Analizar muestra" (o "Reintentar análisis" si hubo error) y "Cambiar fotografías" | Pantalla de captura | Tras un error de análisis (por ejemplo, imagen desenfocada) se volvía a ofrecer capturar una vista que no existe |
 | 2 | En el editor, cada foto tiene "Reemplazar esta foto"; el botón general pasa a "Agregar fotografía faltante" y solo aparece si falta una vista | Editor de análisis | "Agregar o reemplazar fotografías" borraba las dos fotos y dejaba solo la nueva |
+
+**Verificación:** compilación del frontend sin errores.
+**Pendiente:** despliegue y prueba.
+
+## CC-012 · Datos de la cuenta en la barra superior
+
+**Rama:** `feature/ajustes-ui` (mismo PR #17)
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | La etiqueta "ANÁLISIS" se sustituye por el nombre y el correo del usuario junto a su avatar (se oculta en pantallas angostas) | Barra superior | La etiqueta no informaba nada y el avatar solo mostraba una inicial |
 
 **Verificación:** compilación del frontend sin errores.
 **Pendiente:** despliegue y prueba.
