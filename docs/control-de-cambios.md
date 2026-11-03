@@ -8,10 +8,10 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-001 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · en revisión |
 | CC-002 | 2026-11-03 | Docente (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
 | CC-003 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente probar con fotos reales |
-| CC-004 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente confirmar la corrección del 413 |
+| CC-004 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
 | CC-005 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · mejorado en CC-006 |
-| CC-006 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · ajuste en CC-007 |
-| CC-007 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
+| CC-006 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
+| CC-007 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
 | CC-008 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
@@ -123,7 +123,8 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | 1 | Con una foto ya cargada, el botón de importar pasa a "Importar siguiente vista" y agrega la foto sin borrar la anterior; "Importar fotografías" solo aparece cuando no hay ninguna | Frontend, captura de muestra | Importar con una foto cargada reemplazaba todo el conjunto, lo que no coincidía con "Capturar siguiente vista" |
 
 **Verificación:** compilación y lint del frontend sin errores.
-**Pendiente:** despliegue y prueba.
+**Desplegado:** 2026-11-03, frontend en Vercel.
+**Pendiente:** prueba.
 
 ## CC-008 · Los errores de calidad indican qué vista falló
 
