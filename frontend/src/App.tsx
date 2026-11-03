@@ -101,6 +101,7 @@ type Registro = {
   resultadoCompleto?: Resultado
 }
 
+const REGISTROS_POR_PAGINA = 10
 const SIN_REGISTROS: Registro[] = []
 const DB_NAME = 'escala-analisis'
 const STORE_NAME = 'historial'
@@ -408,6 +409,7 @@ function App() {
   const [estDesde, setEstDesde] = useState('')
   const [estHasta, setEstHasta] = useState('')
   const [paginaHistorial, setPaginaHistorial] = useState(0)
+  const [detalleDesdeHistorial, setDetalleDesdeHistorial] = useState(true)
   const [menuAbierto, setMenuAbierto] = useState(false)
   const [cargando, setCargando] = useState(false)
   const [mensajeError, setMensajeError] = useState('')
@@ -563,7 +565,7 @@ function App() {
     })
     return { total, promedio: promedioFiltrado, mayor, porNivel, porFruto }
   }, [registrosEstadisticas])
-  const registrosPagina = registrosFiltrados.slice(paginaHistorial * 3, paginaHistorial * 3 + 3)
+  const registrosPagina = registrosFiltrados.slice(paginaHistorial * REGISTROS_POR_PAGINA, (paginaHistorial + 1) * REGISTROS_POR_PAGINA)
   const seleccionado = registros.find((registro) => registro.id === registroSeleccionado)
 
   const cantidadFotos = fruto === 'aguacate' && tejido === 'pulpa' ? 1 : 2
@@ -943,7 +945,7 @@ function App() {
     }
   }
 
-  const irARegistro = async (registro: Registro) => {
+  const irARegistro = async (registro: Registro, desdeHistorial = true) => {
     try {
       let seleccionado = registro
       if (registro.serverId && !registroEnCacheLocal(registro)) {
@@ -955,6 +957,7 @@ function App() {
         setRegistros((actuales) => actuales.map((item) => item.id === seleccionado.id ? seleccionado : item))
       }
       setRegistroSeleccionado(seleccionado.id)
+      setDetalleDesdeHistorial(desdeHistorial)
       setMensajeError('')
       setVista('detalle')
     } catch (error) {
@@ -1341,7 +1344,7 @@ function App() {
           <div className="sidebar-profile">
             <span className="avatar">{iniciales(usuario?.nombre ?? '')}</span>
             <span><strong>{usuario?.nombre}</strong><small>{usuario?.correo}</small></span>
-            <button onClick={salir} aria-label="Cerrar sesión" title="Cerrar sesión">⏻</button>
+            <button onClick={salir} aria-label="Cerrar sesión" title="Cerrar sesión">Salir</button>
           </div>
         </aside>
       )}
@@ -1760,7 +1763,7 @@ function App() {
               {confirmacionEdicion && (
                 <section className="card save-confirmation" role="alertdialog" aria-labelledby="save-analysis-title" aria-describedby="save-analysis-description">
                   <h2 id="save-analysis-title">Confirmar cambios del análisis</h2>
-                  <p id="save-analysis-description">Se guardarán las máscaras, las áreas y el grado recalculados en tu historial de Supabase. Las fotografías originales no se modifican.</p>
+                  <p id="save-analysis-description">Se guardarán las máscaras, las áreas y el grado recalculados en tu historial. Las fotografías originales no se modifican.</p>
                   <p><strong>{confirmacionEdicion.porcentaje.toFixed(2)} % · Grado {confirmacionEdicion.grado}</strong></p>
                   <div className="confirmation-actions">
                     <button className="button button--primary" disabled={cargando || confirmacionVistas} onClick={() => void guardarAnalisis(confirmacionEdicion)}>{cargando ? 'Guardando…' : 'Confirmar y guardar'}</button>
@@ -1881,22 +1884,22 @@ function App() {
 
       {vista === 'guardado' && seleccionado && (
         <>
-          <PageHeading title="Análisis guardado" subtitle="La muestra se agregó al historial remoto de tu laboratorio." />
+          <PageHeading title="Análisis guardado" subtitle="La muestra se agregó al historial de tu laboratorio." />
           <section className="card saved-card">
             <div className="auth-success-icon" aria-hidden="true">✓</div>
             <h2>Guardado correcto</h2>
             <p>El registro {seleccionado.id} está disponible en tu historial.</p>
             <ResultMetric registro={seleccionado} />
           </section>
-          <button className="button button--primary button--wide" onClick={() => irARegistro(seleccionado)}>Ver detalle del análisis</button>
-          <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Volver al historial</button>
+          <button className="button button--primary button--wide" onClick={() => irARegistro(seleccionado, false)}>Ver detalle del análisis</button>
+          <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Ir al historial</button>
           <button className="button button--secondary button--wide" onClick={iniciarAnalisis}>Nuevo análisis</button>
         </>
       )}
 
       {vista === 'historial' && (
         <>
-          <PageHeading title={registrosFiltrados.length ? 'Historial de análisis' : 'Historial vacío'} subtitle="Consulta y edita tus análisis guardados en Supabase." />
+          <PageHeading title={registrosFiltrados.length ? 'Historial de análisis' : 'Historial vacío'} subtitle="Consulta y edita tus análisis guardados." />
           {mensajeError && <div className="notice notice--warning" role="status">{mensajeError}</div>}
           <section className="card filter-card">
             <FiltrosRegistros
@@ -1909,12 +1912,11 @@ function App() {
             <button className="button button--secondary" onClick={exportar} disabled={!registrosFiltrados.length}>Exportar Excel</button>
           </section>
           <div className="history-results">
-            <small className="helper-text">Los análisis se sincronizan con Supabase; este navegador conserva una copia local.</small>
             {registrosFiltrados.length ? (
               <section className="record-list">
                 {registrosPagina.map((registro) => <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} onEdit={() => editarRegistro(registro)} />)}
-                <small>{paginaHistorial * 3 + 1}–{Math.min((paginaHistorial + 1) * 3, registrosFiltrados.length)} de {registrosFiltrados.length} muestras · Hora local</small>
-                {registrosFiltrados.length > (paginaHistorial + 1) * 3 && <button className="button button--secondary" onClick={() => setPaginaHistorial((pagina) => pagina + 1)}>Siguiente página</button>}
+                <small>{paginaHistorial * REGISTROS_POR_PAGINA + 1}–{Math.min((paginaHistorial + 1) * REGISTROS_POR_PAGINA, registrosFiltrados.length)} de {registrosFiltrados.length} muestras</small>
+                {registrosFiltrados.length > (paginaHistorial + 1) * REGISTROS_POR_PAGINA && <button className="button button--secondary" onClick={() => setPaginaHistorial((pagina) => pagina + 1)}>Siguiente página</button>}
                 {paginaHistorial > 0 && <button className="button button--secondary" onClick={() => setPaginaHistorial((pagina) => pagina - 1)}>Página anterior</button>}
               </section>
             ) : (
@@ -1930,7 +1932,7 @@ function App() {
 
       {vista === 'detalle' && seleccionado && (
         <>
-          <PageHeading title="Detalle de registro" subtitle={`Muestra ${seleccionado.id} · ${seleccionado.fecha}`} />
+          <PageHeading title="Detalle de registro" subtitle={`Muestra ${seleccionado.id} · ${fechaLegible(seleccionado)}`} />
           <div className="detail-layout">
             <section className="card detail-images">
               <h2>{seleccionado.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {seleccionado.tipoTejido === 'pulpa' ? 'Pulpa' : seleccionado.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</h2>
@@ -1959,7 +1961,7 @@ function App() {
                 <p>Área dañada: {seleccionado.calibracionDisponible ? `${seleccionado.areaDanioCm2} cm²` : 'Sin calibrar'}</p>
               </section>
               <button className="button button--primary button--wide" onClick={() => editarRegistro(seleccionado)}>Editar análisis</button>
-              <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Volver al historial</button>
+              {detalleDesdeHistorial && <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Volver al historial</button>}
               <button className="button button--primary button--wide" onClick={iniciarAnalisis}>Nuevo análisis</button>
               <button className="button button--danger button--wide" onClick={() => irA('confirmar-eliminacion')}>Eliminar registro</button>
             </div>
@@ -2115,7 +2117,6 @@ function App() {
       )}
       </div>
 
-      <footer className="app-footer">Proyecto Escala · Análisis con OpenCV o YOLO-seg · Historial en Supabase y copia local en este navegador.</footer>
       </section>
 
       {!esAcceso && (
@@ -2226,15 +2227,24 @@ function FruitSelector({ fruto, setFruto }: { fruto: Fruto; setFruto: (fruto: Fr
   )
 }
 
+// Las fechas del servidor llegan en ISO con microsegundos; se muestran en hora local y legibles
+function fechaLegible(registro: Registro) {
+  const instante = registro.fechaMs ?? Date.parse(registro.fecha)
+  if (Number.isNaN(instante)) return registro.fecha
+  return new Date(instante).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })
+}
+
 function RecordCard({ registro, onClick, onEdit }: { registro: Registro; onClick: () => void; onEdit?: () => void }) {
   return (
     <article className="card record-card">
       <button className="record-main" onClick={onClick}>
         <Fruta fruto={registro.fruto} src={registro.imagen} alt="" />
-        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)}</strong><span className={`damage-badge damage-badge--${registro.nivel}`}>Daño {registro.porcentaje.toFixed(2)} %</span><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small>{registro.id}</small><small>{registro.fecha}</small><small className={`level level--${registro.nivel}`}>● {NIVEL_TEXTO[registro.nivel]}</small></span>
+        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)}</strong><span className={`damage-badge damage-badge--${registro.nivel}`}>Daño {registro.porcentaje.toFixed(2)} %</span><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small>{registro.id}</small><small>{fechaLegible(registro)}</small><small className={`level level--${registro.nivel}`}>● {NIVEL_TEXTO[registro.nivel]}</small></span>
       </button>
-      <button className="button button--secondary" onClick={onClick}>Ver detalle</button>
-      {onEdit && <button className="button button--secondary" onClick={onEdit}>Editar análisis</button>}
+      <div className="record-actions">
+        <button className="button button--detail" onClick={onClick}>Ver detalle</button>
+        {onEdit && <button className="button button--edit" onClick={onEdit}>Editar análisis</button>}
+      </div>
     </article>
   )
 }

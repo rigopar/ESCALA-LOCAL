@@ -5,7 +5,8 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 
 | ID | Fecha | Solicitó | Implementó | PR | Estado |
 |---|---|---|---|---|---|
-| CC-001 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | En revisión · pendiente de despliegue |
+| CC-001 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · en revisión |
+| CC-002 | 2026-11-03 | Docente (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -23,5 +24,22 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 
 **Impacto:** cambia la regla de contraseña para cuentas nuevas y restablecimientos; las cuentas existentes siguen entrando igual. No cambia la base de datos.
 **Verificación:** compilación y lint del frontend sin errores; 84 pruebas del backend pasan; revisión manual del formulario de registro.
-**Pendiente:** revisión de otro integrante y capturas de evidencia en la demo desplegada.
+**Desplegado:** 2026-11-03, frontend y API en Vercel.
+**Pendiente:** revisión de otro integrante y capturas de evidencia.
 **Fuera de este cambio:** filtro por nivel en el historial (issue #7).
+
+## CC-002 · Correcciones tras revisar la demo y comentarios de la docente
+
+**Rama:** `feature/ajustes-ui` (mismo PR #17)
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | "Volver al historial" solo aparece si el detalle se abrió desde el historial; tras guardar, el botón dice "Ir al historial" | Detalle y pantalla de guardado | Al terminar un análisis no se venía del historial |
+| 2 | Fechas legibles en hora local (antes se veía el formato técnico con microsegundos) | Historial y detalle | Las fechas se leían mal |
+| 3 | El correo del menú lateral ya no se corta con el botón de salir, que ahora dice "Salir" | Menú lateral | Se perdían letras |
+| 4 | "Ver detalle" y "Editar análisis" en el mismo renglón, más pequeños y con resaltado propio | Tarjetas del historial | Recomendación de la docente |
+| 5 | El historial muestra 10 registros por página (antes 3) | Historial | Pedido del equipo |
+| 6 | Se quitan los textos técnicos (OpenCV, YOLO, Supabase, "copia local", "Hora local") del pie, historial y avisos | Pie de página y textos de pantalla | No son relevantes para el usuario final |
+
+**Verificación:** compilación y lint del frontend sin errores.
+**Pendiente:** despliegue y capturas.
