@@ -10,7 +10,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-003 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente probar con fotos reales |
 | CC-004 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente confirmar la corrección del 413 |
 | CC-005 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · mejorado en CC-006 |
-| CC-006 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
+| CC-006 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente probar con las fotos originales |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -109,4 +109,5 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 
 **Verificación:** 88 pruebas del backend pasan; compilación y lint del frontend sin errores; contornos revisados a ojo en 5 imágenes reales (2 vistas de aguacate oscuro, una tercera con sombra, un jitomate y un aguacate de pulpa).
 **Límite:** en fondos con viñeteo todavía puede quedar un pequeño halo pegado al fruto. El análisis puede corregirse con "Editar análisis".
-**Pendiente:** despliegue de frontend y API, y prueba con las fotos originales.
+**Desplegado:** 2026-11-03, frontend y API en Vercel.
+**Pendiente:** prueba con las fotos originales.
