@@ -18,8 +18,8 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-011 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado |
 | CC-012 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado |
 | CC-013 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado |
-| CC-014 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
-| CC-015 | 2026-11-03 | Carlos (PR #18) y Omar con Claude | #17 | Pendiente de despliegue |
+| CC-014 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado |
+| CC-015 | 2026-11-03 | Carlos (PR #18) y Omar con Claude | #17 | Desplegado |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -229,7 +229,9 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Verificación:** 98 pruebas del backend pasan (9 nuevas); compilación y lint del frontend sin errores.
 **Orden de despliegue:** 1) ejecutar el SQL en Supabase, 2) desplegar la API, 3) desplegar el frontend. Si la API se despliega antes que el SQL, el inicio de sesión falla.
 **Límite conocido:** el reenvío del enlace no tiene límite de frecuencia; Gmail limita por su cuenta el envío diario.
-**Pendiente:** ejecutar el SQL, desplegar y probar con un correo real.
+**SQL ejecutado en Supabase:** 2026-11-03.
+**Desplegado:** 2026-11-03, API y frontend en Vercel.
+**Pendiente:** probar con un correo real.
 
 ## CC-015 · Mezcla de los cambios de Carlos (PR #18, rama `arreglo-editar`)
 
@@ -241,4 +243,5 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | 2 | Se restaura `psycopg[binary]` en `backend/requirements.txt` | Backend | El PR #18 lo cambió a `psycopg` a secas, y en Vercel falta la librería del sistema que necesita; la API podría no arrancar |
 
 **Verificación:** la mezcla no tuvo conflictos; 100 pruebas del backend pasan (incluye las nuevas de Carlos); compilación y lint del frontend sin errores.
-**Pendiente:** despliegue y prueba del cálculo con dos vistas.
+**Desplegado:** 2026-11-03, API y frontend en Vercel.
+**Pendiente:** probar el cálculo con dos vistas.
