@@ -2098,9 +2098,12 @@ function App() {
 
       {vista === 'error-analisis' && (
         <>
-          <PageHeading title="Error de análisis" subtitle="No hay un resultado disponible para esta muestra." />
+          <PageHeading
+            title={mensajeError.includes('seleccionaste') ? 'La fotografía no coincide' : 'Error de análisis'}
+            subtitle={mensajeError.includes('seleccionaste') ? `Elegiste ${fruto}, pero la foto parece de otro fruto.` : 'No hay un resultado disponible para esta muestra.'}
+          />
           <section className="card"><h2>Fotografía disponible</h2><Fruta fruto={fruto} src={vistaPrevia ?? undefined} alt="Fotografía disponible para reintentar" /><small>La imagen se conserva en esta vista.</small></section>
-          <section className="card"><h2>No se pudo procesar</h2><div className="notice notice--error"><strong>El análisis no se completó</strong><br />{mensajeError || 'Intenta analizarla de nuevo o revisa que la imagen tenga buena iluminación.'}</div><small>No se muestran porcentajes ni niveles porque no hay un resultado. No se guardó un análisis.</small><button className="button button--primary" disabled={cargando} onClick={() => void analizar()}>Reintentar análisis</button><button className="button button--secondary" onClick={() => irA('captura')}>Volver a revisión</button><button className="button button--secondary" onClick={() => irA('captura')}>Repetir captura</button></section>
+          <section className="card"><h2>No se pudo procesar</h2><div className="notice notice--error"><strong>{mensajeError.includes('seleccionaste') ? 'El fruto no coincide con la selección' : 'El análisis no se completó'}</strong><br />{mensajeError || 'Intenta analizarla de nuevo o revisa que la imagen tenga buena iluminación.'}</div><small>No se muestran porcentajes ni niveles porque no hay un resultado. No se guardó un análisis.</small><button className="button button--primary" disabled={cargando} onClick={() => void analizar()}>Reintentar análisis</button><button className="button button--secondary" onClick={() => irA('captura')}>Volver a revisión</button><button className="button button--secondary" onClick={() => irA('captura')}>Repetir captura</button></section>
         </>
       )}
 
@@ -2239,7 +2242,7 @@ function RecordCard({ registro, onClick, onEdit }: { registro: Registro; onClick
     <article className="card record-card">
       <button className="record-main" onClick={onClick}>
         <Fruta fruto={registro.fruto} src={registro.imagen} alt="" />
-        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)}</strong><span className={`damage-badge damage-badge--${registro.nivel}`}>Daño {registro.porcentaje.toFixed(2)} %</span><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small>{registro.id}</small><small>{fechaLegible(registro)}</small><small className={`level level--${registro.nivel}`}>● {NIVEL_TEXTO[registro.nivel]}</small></span>
+        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)}</strong><span className="record-badges"><span className={`damage-badge damage-badge--${registro.nivel}`}>Daño {registro.porcentaje.toFixed(2)} %</span><span className={`level-pill level-pill--${registro.nivel}`}>{NIVEL_TEXTO[registro.nivel]}</span></span><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small>{registro.id}</small><small>{fechaLegible(registro)}</small></span>
       </button>
       <div className="record-actions">
         <button className="button button--detail" onClick={onClick}>Ver detalle</button>

@@ -186,6 +186,44 @@ def analizar_con_yolo(img: np.ndarray) -> dict:
     }
 
 
+def verificar_fruto_coincide(img: np.ndarray, fruto: str, numero_vista: int) -> None:
+    """Rechaza fotos que claramente son del otro fruto (RF-14).
+
+    Regla conservadora basada en el color: solo se rechaza con evidencia fuerte, para
+    no bloquear jitomates maduros o aguacates oscuros. El jitomate maduro es rojo vivo
+    y el aguacate es verde amarillento o casi negro; casi no se traslapan.
+    """
+    alto, ancho = img.shape[:2]
+    reduccion = min(400 / max(alto, ancho), 1)
+    pequena = cv2.resize(img, None, fx=reduccion, fy=reduccion) if reduccion < 1 else img
+    hsv = cv2.cvtColor(pequena, cv2.COLOR_BGR2HSV)
+    tono, sat, val = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
+
+    con_color = (sat >= 60) & (val >= 50)  # el fondo gris o blanco casi no tiene saturación
+    cantidad = int(con_color.sum())
+    if cantidad < 0.03 * con_color.size:
+        return  # no hay fruto visible; el análisis ya avisará
+
+    rojo_vivo = ((tono <= 14) | (tono >= 170)) & (sat >= 140) & (val >= 120)
+    verdoso = (tono >= 25) & (tono <= 90)
+    fraccion_roja = float((rojo_vivo & con_color).sum()) / cantidad
+    fraccion_verde = float((verdoso & con_color).sum()) / cantidad
+
+    donde = f" (vista {numero_vista})" if numero_vista else ""
+    if fruto == "aguacate" and fraccion_roja >= 0.40:
+        raise HTTPException(
+            422,
+            f"La fotografía{donde} parece un jitomate, pero seleccionaste aguacate. "
+            "Cambia el fruto seleccionado o toma otra fotografía.",
+        )
+    if fruto == "jitomate" and fraccion_verde >= 0.55 and fraccion_roja < 0.05:
+        raise HTTPException(
+            422,
+            f"La fotografía{donde} parece un aguacate, pero seleccionaste jitomate. "
+            "Cambia el fruto seleccionado o toma otra fotografía.",
+        )
+
+
 def analizar_imagen(img: np.ndarray) -> dict:
     # Reducir imágenes grandes para que el análisis sea rápido (RNF-02)
     alto, ancho = img.shape[:2]
@@ -432,6 +470,8 @@ async def analizar(
     vistas = await run_in_threadpool(
         lambda: [funcion_analisis(img) for img in imagenes_decodificadas]
     )
+    for numero, imagen in enumerate(imagenes_decodificadas, start=1):
+        verificar_fruto_coincide(imagen, fruto, numero if len(imagenes_decodificadas) > 1 else 0)
     if calibraciones is not None:
         for vista, calibracion in zip(vistas, calibraciones):
             cm = calibracion["cm"]

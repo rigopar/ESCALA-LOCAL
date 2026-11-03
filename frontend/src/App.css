@@ -533,3 +533,11 @@ label.button { cursor: pointer; }
 .damage-badge--leve { background: #e0a800; color: #3a2b00; }
 .damage-badge--moderado { background: #f07a12; }
 .damage-badge--severo { background: #e0262d; }
+
+/* Nivel de daño como etiqueta suave junto al porcentaje */
+.record-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.level-pill { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.level-pill--sano { background: #e1f3e8; color: #1c6a45; }
+.level-pill--leve { background: #fbf0c8; color: #6f5200; }
+.level-pill--moderado { background: #fde4cb; color: #8f4304; }
+.level-pill--severo { background: #fbd9da; color: #9d1c22; }

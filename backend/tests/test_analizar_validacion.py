@@ -1,7 +1,7 @@
 """Validación de entradas de POST /api/analizar (RF-06, RF-14, RNF-05)."""
 import numpy as np
 
-from tests.conftest import a_bytes, archivo, enviar, foto_fruto
+from tests.conftest import COLOR_AGUACATE, a_bytes, archivo, enviar, foto_fruto
 
 
 def test_salud(client):
@@ -126,7 +126,7 @@ def test_imagen_sin_fruto(client):
 
 # ---------- calibración ----------
 def _una_pulpa(client, **datos):
-    return enviar(client, "aguacate", [archivo(foto_fruto(manchas=1))], tipo_tejido="pulpa", **datos)
+    return enviar(client, "aguacate", [archivo(foto_fruto(manchas=1, color=COLOR_AGUACATE))], tipo_tejido="pulpa", **datos)
 
 
 def test_calibracion_incompleta(client):
