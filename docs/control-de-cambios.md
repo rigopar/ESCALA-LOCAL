@@ -5,7 +5,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 
 | ID | Fecha | Solicitó | Implementó | PR | Estado |
 |---|---|---|---|---|---|
-| CC-001 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | En revisión · desplegado a la demo |
+| CC-001 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | En revisión · pendiente de despliegue |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
