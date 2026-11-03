@@ -49,6 +49,8 @@ de superficie visible; confirma que muestran lados complementarios para evitar
 contar una zona superpuesta dos veces. El editor manual conserva y permite
 corregir el contorno de cada vista y las zonas dañadas; vuelve a calcular las
 áreas y el porcentaje antes de pedir confirmación para guardar los cambios.
+El daño se mide dentro del contorno de cada fruto; con dos vistas, el
+porcentaje global promedia ambas mediciones y cada vista aporta la mitad.
 
 Para acceso privado a imágenes configura `SUPABASE_URL` y
 `SUPABASE_SERVICE_ROLE_KEY` en `backend/.env`; la clave de servicio no debe
