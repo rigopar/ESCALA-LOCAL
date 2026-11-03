@@ -295,6 +295,21 @@ function mensajeDeError(error: unknown) {
 // Vercel limita el cuerpo de una petición a 4.5 MB, y una foto de celular suele
 // pesar más. La API reduce la imagen a 800 px, así que enviar una copia de 1600 px
 // en JPEG no cambia el resultado y evita el error 413.
+// Los navegadores de escritorio no abren HEIF/HEIC (formato de iPhone y de muchas cámaras),
+// así que se convierte a JPG en el navegador antes de mostrarla y enviarla.
+const FORMATOS_ACEPTADOS = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif'
+
+function esHeif(archivo: File) {
+  return /\.(heic|heif)$/i.test(archivo.name)
+    || ['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence'].includes(archivo.type)
+}
+
+async function convertirHeifAJpg(archivo: File): Promise<File> {
+  const { heicTo } = await import('heic-to')
+  const jpg = await heicTo({ blob: archivo, type: 'image/jpeg', quality: 0.9 })
+  return new File([jpg], `${archivo.name.replace(/\.(heic|heif)$/i, '')}.jpg`, { type: 'image/jpeg' })
+}
+
 const LIMITE_ENVIO = 3.5 * 1024 * 1024
 
 async function prepararParaEnvio(archivo: File): Promise<Blob> {
@@ -587,17 +602,30 @@ function App() {
   }
 
   const elegirArchivo = async (event: ChangeEvent<HTMLInputElement>, agregar = false) => {
-    const seleccion = Array.from(event.target.files ?? [])
+    const seleccionInicial = Array.from(event.target.files ?? [])
     event.target.value = ''
-    if (!seleccion.length) return
+    if (!seleccionInicial.length) return
     const formatosPermitidos = ['image/jpeg', 'image/png', 'image/webp']
-    const invalido = seleccion.find((file) => file.size > 10 * 1024 * 1024 || !formatosPermitidos.includes(file.type))
+    const invalido = seleccionInicial.find((file) => file.size > 10 * 1024 * 1024 || !(formatosPermitidos.includes(file.type) || esHeif(file)))
     if (invalido) {
       setMensajeError(invalido.size > 10 * 1024 * 1024
         ? 'Cada archivo debe tener un máximo de 10 MB.'
-        : 'Selecciona imágenes JPG, PNG o WEBP válidas.')
+        : 'Selecciona imágenes JPG, PNG, WEBP o HEIF válidas.')
       setVista('imagen-invalida')
       return
+    }
+    let seleccion = seleccionInicial
+    if (seleccionInicial.some(esHeif)) {
+      setCargando(true)
+      try {
+        seleccion = await Promise.all(seleccionInicial.map((file) => (esHeif(file) ? convertirHeifAJpg(file) : file)))
+      } catch {
+        setMensajeError('No se pudo abrir la fotografía HEIF. Expórtala como JPG e inténtalo de nuevo.')
+        setVista('imagen-invalida')
+        return
+      } finally {
+        setCargando(false)
+      }
     }
     const nuevosArchivos = agregar ? [...archivos, ...seleccion] : seleccion
     if (nuevosArchivos.length > cantidadFotos) {
@@ -1560,18 +1588,24 @@ function App() {
           {fruto === 'aguacate' && (
             <section className="card">
               <h2>Tipo de tejido</h2>
-              <label>Selecciona el tejido
-                <select value={tejido} onChange={(event) => {
-                  setTejido(event.target.value as Tejido)
-                  setCalibraciones([{ cm: '', px: '' }, { cm: '', px: '' }])
-                  setArchivos([])
-                  setVistasPrevias([])
-                  setVistaPrevia(null)
-                }}>
-                  <option value="cascara">Cáscara · dos vistas exteriores</option>
-                  <option value="pulpa">Pulpa · una fotografía</option>
-                </select>
-              </label>
+              <div className="fruit-selector tissue-selector" role="group" aria-label="Tipo de tejido">
+                {([['cascara', 'Cáscara', 'Dos vistas exteriores'], ['pulpa', 'Pulpa', 'Una fotografía']] as const).map(([valor, titulo, detalle]) => (
+                  <button
+                    key={valor}
+                    type="button"
+                    className={tejido === valor ? 'selected' : ''}
+                    aria-pressed={tejido === valor}
+                    onClick={() => {
+                      if (tejido === valor) return
+                      setTejido(valor)
+                      setCalibraciones([{ cm: '', px: '' }, { cm: '', px: '' }])
+                      setArchivos([])
+                      setVistasPrevias([])
+                      setVistaPrevia(null)
+                    }}
+                  ><strong>{titulo}</strong><small>{detalle}</small></button>
+                ))}
+              </div>
             </section>
           )}
           <div className="notice notice--warning">
@@ -1596,11 +1630,11 @@ function App() {
               ))}
               <label className="button button--primary">
                 {archivos.length ? 'Capturar siguiente vista' : 'Capturar fotografía'}
-                <input hidden type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(event) => void elegirArchivo(event, true)} />
+                <input hidden type="file" accept={FORMATOS_ACEPTADOS} capture="environment" onChange={(event) => void elegirArchivo(event, true)} />
               </label>
               <label className="button button--secondary">
                 Importar {cantidadFotos === 2 ? 'fotografías' : 'fotografía'}
-                <input hidden type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => void elegirArchivo(event)} />
+                <input hidden type="file" accept={FORMATOS_ACEPTADOS} multiple onChange={(event) => void elegirArchivo(event)} />
               </label>
               {avisoAnalisis && <div className="notice notice--warning" role="status">{avisoAnalisis}</div>}
               {mensajeError && <div className="notice notice--error" role="alert">{mensajeError}</div>}
@@ -1860,7 +1894,7 @@ function App() {
                 </div>
                 <label className="button button--secondary">
                   Agregar o reemplazar fotografías
-                  <input hidden type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => void elegirArchivo(event)} />
+                  <input hidden type="file" accept={FORMATOS_ACEPTADOS} multiple onChange={(event) => void elegirArchivo(event)} />
                 </label>
               </section>
               {confirmacionEdicion && (
@@ -2032,7 +2066,7 @@ function App() {
           <section className="card camera-card">
             <h2>Vista de cámara</h2>
             <div className="camera-unavailable"><span>⊘</span><strong>Cámara sin permiso</strong><small>No hay una vista previa disponible.</small></div>
-            <label className="button button--secondary">Importar imagen<input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={elegirArchivo} /></label>
+            <label className="button button--secondary">Importar imagen<input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={elegirArchivo} /></label>
           </section>
           <section className="card">
             <h2>Habilita el acceso</h2>
@@ -2051,9 +2085,9 @@ function App() {
           <section className="card">
             <h2>No se puede abrir la imagen</h2>
             <div className="notice notice--error"><strong>Formato de archivo no compatible</strong><br />{mensajeError || 'La imagen no pudo abrirse. No hay una previsualización ni un análisis disponible.'}</div>
-            <p>Selecciona una imagen JPG o PNG de hasta 10 MB. Comprueba que el archivo pueda abrirse y que el fruto sea visible.</p>
+            <p>Selecciona una imagen JPG, PNG, WEBP o HEIF de hasta 10 MB. Comprueba que el archivo pueda abrirse y que el fruto sea visible.</p>
             <label className="button button--primary">Capturar fotografía<input hidden type="file" accept="image/*" capture="environment" onChange={elegirArchivo} /></label>
-            <label className="button button--secondary">Importar otra imagen<input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={elegirArchivo} /></label>
+            <label className="button button--secondary">Importar otra imagen<input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={elegirArchivo} /></label>
             <button className="button button--secondary" onClick={() => irA('captura')}>Cancelar</button>
           </section>
         </>
@@ -2063,7 +2097,7 @@ function App() {
         <>
           <PageHeading title="Iluminación insuficiente" subtitle={`Revisión de fotografía · ${fruto} · Mejora la luz de la muestra.`} />
           <section className="card"><h2>Fotografía con poca luz</h2><Fruta fruto={fruto} src={vistaPrevia ?? undefined} alt="Fotografía con iluminación insuficiente" /><small>Fotografía conservada para revisión.</small></section>
-          <section className="card"><h2>Ajusta la iluminación</h2><div className="notice notice--warning"><strong>La superficie no se distingue bien</strong><br />Hay zonas oscuras que dificultan revisar el fruto. No se ha iniciado el análisis.</div><p>Usa luz difusa y uniforme. Evita sombras de la cámara, reflejos y focos directos. Mantén el fruto completo a unos 30 cm.</p><button className="button button--primary" onClick={repetirCaptura}>Repetir captura</button><label className="button button--secondary">Importar otra imagen<input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={elegirArchivo} /></label><button className="button button--secondary" onClick={() => irA('inicio')}>Cancelar</button></section>
+          <section className="card"><h2>Ajusta la iluminación</h2><div className="notice notice--warning"><strong>La superficie no se distingue bien</strong><br />Hay zonas oscuras que dificultan revisar el fruto. No se ha iniciado el análisis.</div><p>Usa luz difusa y uniforme. Evita sombras de la cámara, reflejos y focos directos. Mantén el fruto completo a unos 30 cm.</p><button className="button button--primary" onClick={repetirCaptura}>Repetir captura</button><label className="button button--secondary">Importar otra imagen<input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={elegirArchivo} /></label><button className="button button--secondary" onClick={() => irA('inicio')}>Cancelar</button></section>
         </>
       )}
 
@@ -2076,7 +2110,7 @@ function App() {
             <div className="notice notice--warning"><strong>El fruto no aparece completo o no se distingue con claridad.</strong><br />No se generó ni guardó un resultado.</div>
             <p>Centra el fruto completo, acércate hasta que ocupe la mayor parte del encuadre y utiliza un fondo liso.</p>
             <button className="button button--primary" onClick={repetirCaptura}>Repetir captura</button>
-            <label className="button button--secondary">Importar otra imagen<input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={elegirArchivo} /></label>
+            <label className="button button--secondary">Importar otra imagen<input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={elegirArchivo} /></label>
             <button className="button button--secondary" onClick={() => irA('inicio')}>Cancelar</button>
           </section>
         </>
