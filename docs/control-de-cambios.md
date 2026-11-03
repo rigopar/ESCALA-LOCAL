@@ -12,6 +12,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-005 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · mejorado en CC-006 |
 | CC-006 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · ajuste en CC-007 |
 | CC-007 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
+| CC-008 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -122,4 +123,16 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | 1 | Con una foto ya cargada, el botón de importar pasa a "Importar siguiente vista" y agrega la foto sin borrar la anterior; "Importar fotografías" solo aparece cuando no hay ninguna | Frontend, captura de muestra | Importar con una foto cargada reemplazaba todo el conjunto, lo que no coincidía con "Capturar siguiente vista" |
 
 **Verificación:** compilación y lint del frontend sin errores.
+**Pendiente:** despliegue y prueba.
+
+## CC-008 · Los errores de calidad indican qué vista falló
+
+**Rama:** `feature/ajustes-ui` (mismo PR #17)
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Con dos fotos, los errores de calidad (borrosa, oscura, sin fruto) empiezan con "Vista 1:" o "Vista 2:" | Backend (`main.py`) | La pantalla mostraba la primera foto aunque la borrosa fuera la segunda, y el usuario no sabía cuál cambiar |
+| 2 | Prueba nueva: con una foto nítida y una borrosa, el error indica "Vista 2" | Backend (`tests/`) | Cubrir el comportamiento |
+
+**Verificación:** 90 pruebas del backend pasan.
 **Pendiente:** despliegue y prueba.

@@ -539,9 +539,19 @@ async def analizar(
             "ESCALA_ANALYZER debe ser 'opencv' o 'yolo-seg'.",
         )
 
-    vistas = await run_in_threadpool(
-        lambda: [funcion_analisis(img) for img in imagenes_decodificadas]
-    )
+    def analizar_vistas() -> list[dict]:
+        resultados = []
+        for numero, imagen in enumerate(imagenes_decodificadas, start=1):
+            try:
+                resultados.append(funcion_analisis(imagen))
+            except HTTPException as error:
+                # Con dos fotos hay que decir cuál falló para que el usuario sepa cuál cambiar
+                if len(imagenes_decodificadas) > 1 and error.status_code == 422:
+                    raise HTTPException(422, f"Vista {numero}: {error.detail}") from error
+                raise
+        return resultados
+
+    vistas = await run_in_threadpool(analizar_vistas)
     for numero, imagen in enumerate(imagenes_decodificadas, start=1):
         verificar_fruto_coincide(imagen, fruto, numero if len(imagenes_decodificadas) > 1 else 0)
     if calibraciones is not None:
