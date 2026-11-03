@@ -76,6 +76,34 @@ def crear_token(usuario: Usuario) -> str:
     return jwt.encode(datos, _secreto(), algorithm=ALGORITMO)
 
 
+HORAS_VERIFICACION = 24
+PROPOSITO_VERIFICAR = "verificar_correo"
+
+
+def crear_token_verificacion(usuario: Usuario) -> str:
+    """Token firmado del enlace de verificación. Lleva el correo: si cambia, el enlace deja de valer."""
+    ahora = datetime.now(timezone.utc)
+    datos = {
+        "sub": str(usuario.id),
+        "prp": PROPOSITO_VERIFICAR,
+        "correo": usuario.correo,
+        "iat": ahora,
+        "exp": ahora + timedelta(hours=HORAS_VERIFICACION),
+    }
+    return jwt.encode(datos, _secreto(), algorithm=ALGORITMO)
+
+
+def leer_token_verificacion(token: str) -> tuple[int, str] | None:
+    """Devuelve (id de usuario, correo) o None si el enlace es inválido o venció."""
+    try:
+        datos = jwt.decode(token, _secreto(), algorithms=[ALGORITMO], options={"require": ["exp", "sub"]})
+        if datos.get("prp") != PROPOSITO_VERIFICAR:
+            return None
+        return int(datos["sub"]), str(datos["correo"])
+    except (jwt.InvalidTokenError, ValueError, KeyError):
+        return None
+
+
 def _no_autorizado(mensaje: str) -> HTTPException:
     return HTTPException(401, mensaje, headers={"WWW-Authenticate": "Bearer"})
 
@@ -93,6 +121,8 @@ def get_usuario_actual(
             options={"require": ["exp", "sub"]},
         )
         usuario_id = int(datos["sub"])
+        if datos.get("prp"):   # un token de verificación no sirve como sesión
+            raise jwt.InvalidTokenError
     except jwt.ExpiredSignatureError:
         raise _no_autorizado("La sesión expiró. Inicie sesión de nuevo.")
     except (jwt.InvalidTokenError, ValueError):

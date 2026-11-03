@@ -62,6 +62,10 @@ class RestablecerEntrada(BaseModel):
     _contrasena = field_validator("contrasena")(validar_contrasena_nueva)
 
 
+class VerificarEntrada(BaseModel):
+    token: str = Field(min_length=20, max_length=2000, description="El token del enlace del correo de verificación")
+
+
 class Mensaje(BaseModel):
     detail: str
 
@@ -81,6 +85,7 @@ class UsuarioPublico(BaseModel):
     rol: str
     activo: bool
     fecha_registro: datetime
+    verificado: bool = Field(description="Si ya confirmó su correo con el enlace que se le envió")
 
 
 class TokenSalida(BaseModel):

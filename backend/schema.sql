@@ -21,6 +21,8 @@ ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS intentos_fallidos INTEGER NOT NULL
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bloqueado_hasta   TIMESTAMPTZ;
 -- Sprint de recuperación: los JWT emitidos antes de esta fecha dejan de valer (RF-03)
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS contrasena_actualizada TIMESTAMPTZ;
+-- Verificación de correo: NULL = aún no confirmó. Las cuentas anteriores se marcan con migracion_verificacion_correo.sql
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS correo_verificado_en TIMESTAMPTZ;
 
 -- El correo es único sin distinguir mayúsculas
 CREATE UNIQUE INDEX IF NOT EXISTS ux_usuarios_correo_lower ON usuarios (lower(correo));

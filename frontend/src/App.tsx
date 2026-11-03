@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent, type ReactNode } from 'react'
-import { restablecerContrasena, solicitarRecuperacion } from './api/auth'
+import { reenviarVerificacion, restablecerContrasena, solicitarRecuperacion, verificarCorreo } from './api/auth'
 import { ErrorApi } from './api/cliente'
 import { useAuth } from './auth/contexto'
 import {
@@ -35,6 +35,7 @@ type Vista =
   | 'inicio-sesion'
   | 'registro'
   | 'recuperar-acceso'
+  | 'verifica-correo'
   | 'revisa-correo'
   | 'nueva-contrasena'
   | 'editor'
@@ -290,12 +291,17 @@ const NIVEL_TEXTO: Record<Nivel, string> = {
   severo: 'Severo',
 }
 
-const VISTAS_ACCESO: Vista[] = ['inicio-sesion', 'registro', 'recuperar-acceso', 'revisa-correo', 'nueva-contrasena']
+const VISTAS_ACCESO: Vista[] = ['inicio-sesion', 'registro', 'recuperar-acceso', 'verifica-correo', 'revisa-correo', 'nueva-contrasena']
 
 // El enlace del correo de recuperación abre la app con ?restablecer=<token>
 const TOKEN_RESTABLECER = new URLSearchParams(window.location.search).get('restablecer')
 // Se quita de la barra de direcciones para que no quede en el historial del navegador
 if (TOKEN_RESTABLECER) window.history.replaceState(null, '', window.location.pathname)
+
+// El enlace del correo de verificación abre la app con ?verificar=<token>
+const TOKEN_VERIFICAR = new URLSearchParams(window.location.search).get('verificar')
+if (TOKEN_VERIFICAR) window.history.replaceState(null, '', window.location.pathname)
+const TEXTO_SIN_VERIFICAR = 'Verifica tu correo'
 
 function iniciales(nombre: string) {
   return nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((parte) => parte[0].toUpperCase()).join('')
@@ -407,7 +413,7 @@ function FotoEditable({
 
 function App() {
   const { estado: estadoSesion, usuario, iniciarSesion, registrar, cerrarSesion, peticionConSesion } = useAuth()
-  const [vistaElegida, setVista] = useState<Vista>(TOKEN_RESTABLECER ? 'nueva-contrasena' : 'inicio')
+  const [vistaElegida, setVista] = useState<Vista>(TOKEN_RESTABLECER ? 'nueva-contrasena' : TOKEN_VERIFICAR ? 'inicio-sesion' : 'inicio')
   // Sin sesión solo se pueden ver las pantallas de acceso
   const vista: Vista = estadoSesion === 'anonimo' && !VISTAS_ACCESO.includes(vistaElegida)
     ? 'inicio-sesion'
@@ -471,6 +477,25 @@ function App() {
   const [mensajeError, setMensajeError] = useState('')
   const [exportInfo, setExportInfo] = useState<{ nombre: string; cantidad: number } | null>(null)
   const [correoAcceso, setCorreoAcceso] = useState('')
+  const [reenvioMensaje, setReenvioMensaje] = useState('')
+
+  // Abre el enlace del correo de verificación (?verificar=<token>)
+  useEffect(() => {
+    if (!TOKEN_VERIFICAR) return
+    verificarCorreo(TOKEN_VERIFICAR)
+      .then(() => setAvisoAcceso('Tu correo quedó verificado. Ya puedes iniciar sesión.'))
+      .catch((error: unknown) => setErrorAcceso(mensajeDeError(error)))
+  }, [])
+
+  const reenviarEnlace = async (correo: string) => {
+    setReenvioMensaje('')
+    try {
+      await reenviarVerificacion(correo)
+      setReenvioMensaje('Listo. Si la cuenta está pendiente, te enviamos un nuevo enlace. Revisa también el correo no deseado.')
+    } catch (error) {
+      setReenvioMensaje(mensajeDeError(error))
+    }
+  }
 
   const usuarioId = usuario?.id
   useEffect(() => {
@@ -1355,6 +1380,8 @@ function App() {
     const datos = new FormData(event.currentTarget)
     const correo = String(datos.get('correo') ?? '')
     const contrasena = String(datos.get('contrasena') ?? '')
+    setCorreoAcceso(correo.trim())
+    setReenvioMensaje('')
     void enviarAcceso(validarLogin(correo, contrasena), () => iniciarSesion(correo, contrasena))
   }
 
@@ -1367,7 +1394,14 @@ function App() {
       contrasena: String(datos.get('contrasena') ?? ''),
       confirmacion: String(datos.get('confirmacion') ?? ''),
     }
-    void enviarAcceso(validarRegistro(campos), () => registrar(campos))
+    let creado: Awaited<ReturnType<typeof registrar>> | null = null
+    void enviarAcceso(validarRegistro(campos), async () => { creado = await registrar(campos) }, () => {
+      if (creado && !creado.verificado) {
+        setCorreoAcceso(campos.correo.trim())
+        setReenvioMensaje('')
+        irA('verifica-correo')
+      } else irA('inicio')
+    })
   }
 
   const confirmarRecuperacion = (event: FormEvent<HTMLFormElement>) => {
@@ -1399,6 +1433,7 @@ function App() {
   const esAcceso = vista === 'inicio-sesion'
     || vista === 'registro'
     || vista === 'recuperar-acceso'
+    || vista === 'verifica-correo'
     || vista === 'revisa-correo'
     || vista === 'nueva-contrasena'
 
@@ -1476,6 +1511,12 @@ function App() {
           <form onSubmit={confirmarLogin} onInput={limpiarErrorCampo} noValidate>
             {avisoAcceso && !errorAcceso && <div className="notice notice--success" role="status">{avisoAcceso}</div>}
             {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
+            {errorAcceso.startsWith(TEXTO_SIN_VERIFICAR) && (
+              <>
+                <button className="button button--secondary" type="button" onClick={() => void reenviarEnlace(correoAcceso)}>Reenviar enlace de verificación</button>
+                {reenvioMensaje && <div className="notice notice--success" role="status">{reenvioMensaje}</div>}
+              </>
+            )}
             <CampoAcceso etiqueta="Correo electrónico" error={erroresCampo.correo}>
               <input type="email" name="correo" autoComplete="email" placeholder="nombre@laboratorio.com" />
             </CampoAcceso>
@@ -1541,6 +1582,22 @@ function App() {
           </form>
           <button className="text-button auth-link" onClick={() => irA('inicio-sesion')}>Volver a iniciar sesión</button>
           <small>Por seguridad, la respuesta será la misma exista o no una cuenta con este correo.</small>
+        </section>
+      )}
+
+      {vista === 'verifica-correo' && (
+        <section className="card auth-card">
+          <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
+          <div className="auth-success-icon" aria-hidden="true">✓</div>
+          <PageHeading title="Confirma tu correo" subtitle="Tu cuenta quedó registrada, falta un paso." />
+          <div className="notice notice--success" role="status">
+            Enviamos un enlace de confirmación a {correoAcceso || 'tu correo'}. Ábrelo para activar tu cuenta.
+          </div>
+          <p className="helper-text">El enlace vence en 24 horas. Revisa también la carpeta de correo no deseado. No podrás iniciar sesión hasta confirmarlo.</p>
+          {reenvioMensaje && <div className="notice notice--success" role="status">{reenvioMensaje}</div>}
+          <button className="button button--primary" onClick={() => { setAvisoAcceso(''); irA('inicio-sesion') }}>Ya lo confirmé, iniciar sesión</button>
+          <button className="button button--secondary" onClick={() => void reenviarEnlace(correoAcceso)}>Reenviar enlace</button>
+          <button className="text-button auth-link" onClick={() => { setCorreoAcceso(''); irA('registro') }}>Usar otro correo</button>
         </section>
       )}
 

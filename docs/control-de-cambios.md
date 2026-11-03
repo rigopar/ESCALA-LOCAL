@@ -18,6 +18,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-011 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado |
 | CC-012 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado |
 | CC-013 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado |
+| CC-014 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -209,3 +210,22 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Verificación:** compilación del frontend sin errores.
 **Desplegado:** 2026-11-03, frontend en Vercel.
 **Pendiente:** prueba.
+
+## CC-014 · Verificación de correo al crear la cuenta
+
+**Rama:** `feature/ajustes-ui` (mismo PR #17)
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Al registrarse la cuenta queda pendiente y se envía un enlace de confirmación (vence en 24 h); sin abrirlo no se puede iniciar sesión | Backend (`auth.py`, `seguridad.py`, `models.py`, `schemas.py`) | Comprobar que el correo existe y es de quien se registra |
+| 2 | Nuevos endpoints `POST /api/auth/verificar` y `POST /api/auth/reenviar-verificacion` (esta responde igual exista o no la cuenta) | Backend | Confirmar el enlace y pedir otro |
+| 3 | El inicio de sesión responde 403 "Verifica tu correo…" solo después de acertar la contraseña | Backend | No revelar qué correos están registrados |
+| 4 | Restablecer la contraseña con el enlace del correo también marca el correo como verificado | Backend | Abrir ese enlace prueba que el correo es suyo |
+| 5 | Pantalla "Confirma tu correo" tras registrarse, mensaje al abrir el enlace y botón "Reenviar enlace de verificación" en el inicio de sesión | Frontend | Guiar a la persona en el proceso |
+| 6 | Columna nueva `usuarios.correo_verificado_en` y script `backend/migracion_verificacion_correo.sql` que marca como verificadas las cuentas existentes | Base de datos (Supabase) | Que las cuentas anteriores sigan entrando |
+| 7 | Si el servidor de correo (SMTP) no está configurado, la cuenta se verifica sola | Backend | Evitar dejar a todos fuera en desarrollo o si falla la configuración |
+
+**Verificación:** 98 pruebas del backend pasan (9 nuevas); compilación y lint del frontend sin errores.
+**Orden de despliegue:** 1) ejecutar el SQL en Supabase, 2) desplegar la API, 3) desplegar el frontend. Si la API se despliega antes que el SQL, el inicio de sesión falla.
+**Límite conocido:** el reenvío del enlace no tiene límite de frecuencia; Gmail limita por su cuenta el envío diario.
+**Pendiente:** ejecutar el SQL, desplegar y probar con un correo real.

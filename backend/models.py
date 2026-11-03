@@ -49,6 +49,12 @@ class Usuario(Base):
     bloqueado_hasta: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Al restablecer la contraseña, los tokens JWT emitidos antes dejan de valer (RF-03)
     contrasena_actualizada: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Se llena cuando la persona confirma que el correo es suyo (enlace del correo de verificación)
+    correo_verificado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def verificado(self) -> bool:
+        return self.correo_verificado_en is not None
 
     analisis: Mapped[list["Analisis"]] = relationship(
         back_populates="usuario", cascade="all, delete-orphan", passive_deletes=True

@@ -10,7 +10,7 @@ export type ValorAuth = {
   usuario: Usuario | null
   // Lanzan ErrorApi; su .message se puede mostrar tal cual
   iniciarSesion: (correo: string, contrasena: string) => Promise<Usuario>
-  // Crea la cuenta e inicia sesión con ella
+  // Crea la cuenta. Si su correo ya está verificado inicia sesión; si no, devuelve el usuario con verificado=false
   registrar: (datos: DatosRegistro) => Promise<Usuario>
   cerrarSesion: () => void
   // Para las rutas protegidas (🔒): agrega el token y cierra la sesión si el servidor responde 401
