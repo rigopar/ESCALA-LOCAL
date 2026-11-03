@@ -134,5 +134,5 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | 1 | Con dos fotos, los errores de calidad (borrosa, oscura, sin fruto) empiezan con "Vista 1:" o "Vista 2:" | Backend (`main.py`) | La pantalla mostraba la primera foto aunque la borrosa fuera la segunda, y el usuario no sabía cuál cambiar |
 | 2 | Prueba nueva: con una foto nítida y una borrosa, el error indica "Vista 2" | Backend (`tests/`) | Cubrir el comportamiento |
 
-**Verificación:** 90 pruebas del backend pasan.
+**Verificación:** 89 pruebas del backend pasan.
 **Pendiente:** despliegue y prueba.
