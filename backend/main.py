@@ -251,23 +251,45 @@ def _contorno_por_fondo(img: np.ndarray) -> np.ndarray | None:
     distancia = np.sqrt(((lab - np.median(borde, axis=0)) ** 2).sum(axis=2))
     escala = np.clip(distancia * 4, 0, 255).astype(np.uint8)
     umbral, _ = cv2.threshold(escala, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    mascara = (escala > max(umbral, 60)).astype(np.uint8) * 255
     tam = max(3, min(15, int(min(alto, ancho) * 0.02) | 1))
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (tam, tam))
-    mascara = cv2.morphologyEx(mascara, cv2.MORPH_CLOSE, kernel)
-    mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, kernel)
-    cantidad, etiquetas, estadisticas, _ = cv2.connectedComponentsWithStats(mascara)
-    mejor, area_mejor = None, 0
-    for i in range(1, cantidad):
-        x, y, w, h, area = estadisticas[i]
-        if x <= 1 or y <= 1 or x + w >= ancho - 1 or y + h >= alto - 1:
+    # Se sube el umbral hasta que aparezca un objeto completo (sin tocar el borde y compacto):
+    # el umbral más bajo que lo logra conserva el contorno más fiel del fruto, y los fondos con
+    # viñeteo o sombras suaves dejan de pegarse al fruto.
+    for corte in range(max(int(umbral), 60), 250, 10):
+        mascara = (escala > corte).astype(np.uint8) * 255
+        mascara = cv2.morphologyEx(mascara, cv2.MORPH_CLOSE, kernel)
+        mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, kernel)
+        cantidad, etiquetas, estadisticas, _ = cv2.connectedComponentsWithStats(mascara)
+        mejor, area_mejor = None, 0
+        for i in range(1, cantidad):
+            x, y, w, h, area = estadisticas[i]
+            if x <= 1 or y <= 1 or x + w >= ancho - 1 or y + h >= alto - 1:
+                continue
+            if area > area_mejor and area >= 0.05 * alto * ancho:
+                mejor, area_mejor = i, int(area)
+        if mejor is None:
             continue
-        if area > area_mejor:
-            mejor, area_mejor = i, int(area)
-    if mejor is None or area_mejor < 0.05 * alto * ancho:
-        return None
-    contornos, _ = cv2.findContours((etiquetas == mejor).astype(np.uint8) * 255, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    return max(contornos, key=cv2.contourArea) if contornos else None
+        contornos, _ = cv2.findContours((etiquetas == mejor).astype(np.uint8) * 255, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not contornos:
+            continue
+        contorno = max(contornos, key=cv2.contourArea)
+        casco = cv2.contourArea(cv2.convexHull(contorno))
+        if casco > 0 and cv2.contourArea(contorno) / casco >= 0.95:
+            return _quitar_salientes(contorno, alto, ancho)
+    return None
+
+
+def _quitar_salientes(contorno: np.ndarray, alto: int, ancho: int) -> np.ndarray:
+    """Elimina tiras delgadas pegadas al fruto (halos del fondo) sin tocar su forma general."""
+    objeto = np.zeros((alto, ancho), np.uint8)
+    cv2.drawContours(objeto, [contorno], -1, 255, cv2.FILLED)
+    lado = max(5, int(min(alto, ancho) * 0.08) | 1)
+    abierto = cv2.morphologyEx(objeto, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (lado, lado)))
+    if cv2.countNonZero(abierto) < 0.8 * cv2.countNonZero(objeto):
+        return contorno  # el recorte quitaría demasiado: se conserva el contorno original
+    contornos, _ = cv2.findContours(abierto, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    return max(contornos, key=cv2.contourArea) if contornos else contorno
 
 
 def analizar_imagen(img: np.ndarray) -> dict:

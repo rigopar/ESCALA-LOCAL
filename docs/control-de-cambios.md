@@ -9,7 +9,8 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-002 | 2026-11-03 | Docente (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
 | CC-003 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente probar con fotos reales |
 | CC-004 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente confirmar la corrección del 413 |
-| CC-005 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente probar con las fotos originales |
+| CC-005 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · mejorado en CC-006 |
+| CC-006 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -96,3 +97,16 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Verificación:** 88 pruebas del backend pasan (87 + 1 nueva).
 **Desplegado:** 2026-11-03, API en Vercel.
 **Pendiente:** prueba con las fotos originales.
+
+## CC-006 · Reemplazar una foto en particular y contorno más fiel en fondos con sombra
+
+**Rama:** `feature/ajustes-ui` (mismo PR #17)
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Botón "Reemplazar esta foto" bajo cada fotografía, en captura y en revisión; sustituye solo esa vista y borra solo su calibración | Frontend (`FotoEditable`, `elegirArchivo`) | Antes solo se podía reemplazar la primera foto o todas |
+| 2 | El segundo método de contorno sube el umbral hasta encontrar un objeto completo y compacto, y recorta salientes delgadas | Backend (`main.py`, `_contorno_por_fondo`) | En una foto de aguacate con fondo con viñeteo y sombra, el contorno cubría media fruta y un lóbulo de sombra |
+
+**Verificación:** 88 pruebas del backend pasan; compilación y lint del frontend sin errores; contornos revisados a ojo en 5 imágenes reales (2 vistas de aguacate oscuro, una tercera con sombra, un jitomate y un aguacate de pulpa).
+**Límite:** en fondos con viñeteo todavía puede quedar un pequeño halo pegado al fruto. El análisis puede corregirse con "Editar análisis".
+**Pendiente:** despliegue de frontend y API, y prueba con las fotos originales.

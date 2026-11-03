@@ -366,12 +366,14 @@ function FotoEditable({
   alt,
   etiqueta,
   onRemove,
+  onReplace,
 }: {
   fruto: Fruto
   src: string
   alt: string
   etiqueta: string
   onRemove: () => void
+  onReplace?: (event: ChangeEvent<HTMLInputElement>) => void
 }) {
   return (
     <div className="photo-tile">
@@ -380,6 +382,12 @@ function FotoEditable({
         <Fruta fruto={fruto} src={src} alt={alt} />
         <button className="photo-remove" type="button" onClick={onRemove} aria-label={`Quitar ${etiqueta}`} title={`Quitar ${etiqueta}`}>×</button>
       </div>
+      {onReplace && (
+        <label className="button button--secondary photo-replace">
+          Reemplazar esta foto
+          <input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={onReplace} />
+        </label>
+      )}
     </div>
   )
 }
@@ -620,8 +628,9 @@ function App() {
     setVista('captura')
   }
 
-  const elegirArchivo = async (event: ChangeEvent<HTMLInputElement>, agregar = false) => {
-    const seleccionInicial = Array.from(event.target.files ?? [])
+  // `reemplazar` es la posición de la foto que se sustituye; sin él, se agrega o se reemplaza todo el conjunto.
+  const elegirArchivo = async (event: ChangeEvent<HTMLInputElement>, agregar = false, reemplazar?: number) => {
+    const seleccionInicial = Array.from(event.target.files ?? []).slice(0, reemplazar === undefined ? undefined : 1)
     event.target.value = ''
     if (!seleccionInicial.length) return
     const formatosPermitidos = ['image/jpeg', 'image/png', 'image/webp']
@@ -646,7 +655,9 @@ function App() {
         setCargando(false)
       }
     }
-    const nuevosArchivos = agregar ? [...archivos, ...seleccion] : seleccion
+    const nuevosArchivos = reemplazar !== undefined
+      ? archivos.map((actual, indice) => (indice === reemplazar ? seleccion[0] : actual))
+      : agregar ? [...archivos, ...seleccion] : seleccion
     if (nuevosArchivos.length > cantidadFotos) {
       setMensajeError(`Selecciona exactamente ${cantidadFotos} fotografía(s) para este análisis.`)
       setVista('imagen-invalida')
@@ -663,9 +674,11 @@ function App() {
     setArchivos(nuevosArchivos)
     setVistasPrevias(nuevasVistas)
     setVistaPrevia(nuevasVistas[0] ?? null)
-    setCalibraciones(agregar
-      ? [...calibraciones.slice(0, archivos.length), ...seleccion.map(() => ({ cm: '', px: '' }))]
-      : nuevosArchivos.map(() => ({ cm: '', px: '' })))
+    setCalibraciones(reemplazar !== undefined
+      ? calibraciones.map((valor, indice) => (indice === reemplazar ? { cm: '', px: '' } : valor))
+      : agregar
+        ? [...calibraciones.slice(0, archivos.length), ...seleccion.map(() => ({ cm: '', px: '' }))]
+        : nuevosArchivos.map(() => ({ cm: '', px: '' })))
     if (registroEnEdicion) {
       setResultado(null)
     }
@@ -1647,6 +1660,7 @@ function App() {
                   alt={`Fotografía original, vista ${index + 1}`}
                   etiqueta={`Vista ${index + 1} · ${archivos[index]?.name ?? 'fotografía seleccionada'}`}
                   onRemove={() => quitarFoto(index)}
+                  onReplace={(event) => void elegirArchivo(event, false, index)}
                 />
               ))}
               <label className="button button--primary">
@@ -1717,6 +1731,7 @@ function App() {
                     alt={`Fotografía de vista ${index + 1}`}
                     etiqueta={`Vista ${index + 1} · ${archivos[index]?.name ?? 'fotografía seleccionada'}`}
                     onRemove={() => quitarFoto(index)}
+                    onReplace={(event) => void elegirArchivo(event, false, index)}
                   />
                 ))}
               </div>
