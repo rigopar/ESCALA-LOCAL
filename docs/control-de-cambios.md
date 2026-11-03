@@ -53,7 +53,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 |---|---|---|---|
 | 1 | El nivel (Sano, Leve, Moderado, Severo) pasa a una etiqueta suave junto al porcentaje de daño, en vez de texto pequeño | Tarjetas del historial | El texto se perdía; ahora se lee sin competir con el porcentaje |
 | 2 | La API rechaza (422) fotos que claramente son del otro fruto: foto de jitomate con aguacate elegido o foto de aguacate con jitomate elegido | Backend (`main.py`, `verificar_fruto_coincide`) | Evitar análisis en el fruto equivocado |
-| 3 | Pantalla de error propia: "La fotografía no coincide", con el motivo y opciones para cambiar el fruto o repetir la captura | Frontend | Que el usuario entienda qué corregir |
+| 3 | Pantalla de error propia: "La fotografía no coincide", con el motivo y los botones "Cambiar de fruto" y "Repetir captura" (sin "Reintentar", que fallaría igual) | Frontend | Que el usuario entienda qué corregir |
 | 4 | Pruebas nuevas: rechazo en ambos sentidos y aceptación cuando coincide; las pruebas de aguacate ahora usan fotos verdes | Backend (`tests/`) | Cobertura del nuevo comportamiento |
 
 **Alcance y límite:** la regla se basa en el color (jitomate rojo vivo, aguacate verde o muy oscuro) y es conservadora: solo rechaza con evidencia clara. Un jitomate verde o muy inmaduro, o un aguacate rojizo, no se detecta de forma confiable; para eso se necesita un clasificador del modelo de IA. Está pendiente probarla con fotos reales del equipo.
