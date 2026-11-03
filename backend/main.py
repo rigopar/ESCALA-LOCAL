@@ -599,7 +599,11 @@ async def analizar(
     vistas_contadas = [0] if duplicado_exacto else list(range(len(vistas)))
     area_total_px = sum(vistas[i]["area_total_px"] for i in vistas_contadas)
     area_danio_px = sum(vistas[i]["area_danio_px"] for i in vistas_contadas)
-    porcentaje = float(np.floor(area_danio_px / area_total_px * 100 * 100 + 0.5) / 100)
+    porcentajes_vista = [
+        vistas[i]["area_danio_px"] / vistas[i]["area_total_px"] * 100
+        for i in vistas_contadas
+    ]
+    porcentaje = float(np.floor(sum(porcentajes_vista) / len(porcentajes_vista) * 100 + 0.5) / 100)
 
     areas_total_cm2: list[float] = []
     areas_danio_cm2: list[float] = []

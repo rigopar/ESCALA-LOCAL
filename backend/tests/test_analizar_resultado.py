@@ -1,10 +1,12 @@
 """Respuesta de POST /api/analizar con imágenes válidas (RF-10, RF-11, RF-12, RNF-02)."""
 import base64
+import json
 import time
 
 import cv2
 import numpy as np
 
+from analisis import _validar_resultado
 from clasificacion import clasificar_grado, clasificar_nivel
 from tests.conftest import COLOR_AGUACATE, COLOR_JITOMATE, a_bytes, archivo, enviar, foto_fruto
 
@@ -36,13 +38,68 @@ def test_jitomate_dos_fotos_devuelve_resultado_completo(client):
     assert cuerpo["metodo"] == "opencv"
 
 
-def test_porcentaje_es_la_suma_de_areas_de_las_dos_vistas(client):
+def test_porcentaje_promedia_el_danio_de_las_dos_vistas(client):
     cuerpo = _jitomate(client).json()
     total = sum(v["area_total_px"] for v in cuerpo["vistas"])
     danio = sum(v["area_danio_px"] for v in cuerpo["vistas"])
     assert cuerpo["area_total_px"] == total
     assert cuerpo["area_danio_px"] == danio
-    assert abs(cuerpo["porcentaje"] - danio / total * 100) <= 0.01
+    promedio = sum(v["area_danio_px"] / v["area_total_px"] * 100 for v in cuerpo["vistas"]) / 2
+    assert abs(cuerpo["porcentaje"] - promedio) <= 0.01
+
+
+def test_cada_vista_pesa_lo_mismo_aunque_las_mascaras_tengan_distinto_tamano(client):
+    fotos = [
+        archivo(a_bytes(foto_fruto(ancho=640, alto=800, manchas=3, semilla=1), ".png"), "grande.png"),
+        archivo(a_bytes(foto_fruto(ancho=320, alto=400, manchas=0, semilla=2), ".png"), "pequena.png"),
+    ]
+    cuerpo = enviar(client, "jitomate", fotos, tipo_tejido="exterior").json()
+    vistas = cuerpo["vistas"]
+    promedio = sum(v["area_danio_px"] / v["area_total_px"] * 100 for v in vistas) / 2
+    ponderado_por_area = cuerpo["area_danio_px"] / cuerpo["area_total_px"] * 100
+    assert vistas[0]["area_total_px"] > vistas[1]["area_total_px"]
+    assert abs(cuerpo["porcentaje"] - promedio) <= 0.01
+    assert abs(cuerpo["porcentaje"] - ponderado_por_area) > 0.1
+
+
+def test_guardar_resultado_acepta_el_promedio_de_porcentajes_por_vista(client):
+    imagenes = [
+        foto_fruto(ancho=640, alto=800, manchas=3, semilla=1),
+        foto_fruto(ancho=320, alto=400, manchas=0, semilla=2),
+    ]
+    archivos = [a_bytes(imagen, ".png") for imagen in imagenes]
+    cuerpo = enviar(
+        client,
+        "jitomate",
+        [archivo(contenido, f"vista-{indice}.png") for indice, contenido in enumerate(archivos)],
+        tipo_tejido="exterior",
+    ).json()
+    porcentajes_vista = [60, 0]
+    for vista, porcentaje in zip(cuerpo["vistas"], porcentajes_vista):
+        mascara_fruto = _png(vista["mascara_fruto"])
+        pixeles_fruto = np.flatnonzero(mascara_fruto)
+        cantidad_daniada = round(len(pixeles_fruto) * porcentaje / 100)
+        mascara_danio = np.zeros_like(mascara_fruto)
+        mascara_danio.flat[pixeles_fruto[:cantidad_daniada]] = 255
+        _, png = cv2.imencode(".png", mascara_danio)
+        vista["mascara_danio"] = "data:image/png;base64," + base64.b64encode(png).decode()
+        vista["area_danio_px"] = cantidad_daniada
+        vista["porcentaje"] = porcentaje
+    cuerpo["area_danio_px"] = sum(vista["area_danio_px"] for vista in cuerpo["vistas"])
+    cuerpo["porcentaje"] = sum(porcentajes_vista) / len(porcentajes_vista)
+    cuerpo["grado"] = clasificar_grado(cuerpo["porcentaje"], "jitomate")
+    cuerpo["nivel"] = clasificar_nivel(cuerpo["porcentaje"], "jitomate")
+
+    resultado, vistas = _validar_resultado(
+        json.dumps(cuerpo),
+        "jitomate",
+        "exterior",
+        [(contenido, "image/png") for contenido in archivos],
+    )
+
+    assert len(vistas) == 2
+    assert vistas[0]["area_danio_px"] / vistas[0]["area_total_px"] * 100 > 50
+    assert resultado["porcentaje"] == 30
 
 
 def test_grado_y_nivel_corresponden_al_porcentaje(client):

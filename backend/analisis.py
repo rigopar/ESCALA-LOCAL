@@ -212,7 +212,11 @@ def _validar_resultado(
 
     if total_px <= 0:
         raise HTTPException(422, "El área total del análisis debe ser mayor que cero.")
-    porcentaje = math.floor(danio_px / total_px * 10000 + 0.5) / 100
+    porcentajes_vista = [
+        vistas[indice]["area_danio_px"] / vistas[indice]["area_total_px"] * 100
+        for indice in contadas
+    ]
+    porcentaje = math.floor(sum(porcentajes_vista) / len(porcentajes_vista) * 100 + 0.5) / 100
     if abs(porcentaje - _numero(resultado, "porcentaje")) > 0.01:
         raise HTTPException(422, "El porcentaje no coincide con las máscaras del resultado.")
     if resultado.get("grado") != clasificar_grado(porcentaje, fruto):
