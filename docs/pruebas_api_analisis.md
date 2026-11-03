@@ -20,7 +20,7 @@ en cada pull request y en cada push a `main`.
 |---|---|---|
 | `tests/test_clasificacion.py` | Escala de jitomate (6 grados) y de aguacate (5 grados), límites exactos, nivel textual, valores fuera de rango. | RF-12 |
 | `tests/test_analizar_validacion.py` | Fruto y tejido inválidos, cantidad de fotos por fruto/tejido, formato no permitido, firma falsa, archivo corrupto, más de 10 MB, imagen oscura, desenfocada o sin fruto, calibración incompleta, negativa o duplicada. | RF-06, RF-14, RNF-05 |
-| `tests/test_analizar_resultado.py` | Respuesta completa, porcentaje como suma de áreas de las vistas, máscaras PNG consistentes, daño dentro del fruto, fruto sano en 0 %, repetibilidad, duplicados, calibración en cm, formatos PNG/WEBP, tiempo máximo de 10 s. | RF-10, RF-11, RF-12, RNF-02 |
+| `tests/test_analizar_resultado.py` | Respuesta completa, porcentaje como promedio del daño dentro del contorno de cada vista, peso igual aunque las máscaras tengan distinto tamaño, máscaras PNG consistentes, daño dentro del fruto, fruto sano en 0 %, repetibilidad, duplicados, calibración en cm, formatos PNG/WEBP, tiempo máximo de 10 s. | RF-10, RF-11, RF-12, RNF-02 |
 
 ## Límites conocidos
 

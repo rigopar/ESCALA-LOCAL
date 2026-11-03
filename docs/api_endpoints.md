@@ -41,10 +41,12 @@ si todas las vistas contadas tienen calibración. La referencia debe estar en el
 mismo plano visible que el fruto; una distancia aproximada de cámara, por sí
 sola, no determina una escala física. Las escalas por vista se conservan como
 objetos JSON privados en Storage, sin modificar el esquema de la base de datos.
-El porcentaje conjunto se calcula con la suma de píxeles dañados dividida entre
-la suma de píxeles segmentados del fruto; no reconstruye una superficie 3D ni
-elimina geométricamente zonas superpuestas. El grado se calcula sobre el
-porcentaje con los límites 0, 1–10, 11–25, 26–50, 51–75 y 76–100%.
+El porcentaje se calcula dentro del contorno de cada fruto y promedia las
+proporciones de daño de las vistas contadas; con dos vistas, cada una aporta
+el 50 % aunque las máscaras tengan tamaños distintos. El área total y la dañada
+en píxeles o cm² se acumulan por separado. El cálculo no reconstruye una
+superficie 3D ni elimina geométricamente zonas superpuestas. El grado se calcula
+sobre el porcentaje con los límites 0, 1–10, 11–25, 26–50, 51–75 y 76–100%.
 
 ## Esquemas
 

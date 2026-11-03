@@ -1001,8 +1001,10 @@ function App() {
     const rect = canvas.getBoundingClientRect()
     const contexto = canvas.getContext('2d')
     if (!contexto) return
-    contexto.globalCompositeOperation = herramientaEditor === 'borrador' ? 'destination-out' : 'source-over'
-    contexto.fillStyle = objetivoEditor === 'danio' ? '#ff0000' : '#1ac97a'
+    contexto.globalCompositeOperation = herramientaEditor === 'borrador'
+      ? 'destination-out'
+      : objetivoEditor === 'danio' ? 'destination-over' : 'source-over'
+    contexto.fillStyle = objetivoEditor === 'danio' ? 'rgba(255, 0, 0, 0.78)' : '#1ac97a'
     contexto.beginPath()
     contexto.arc(
       (event.clientX - rect.left) * canvas.width / rect.width,
@@ -1169,7 +1171,12 @@ function App() {
         anchoCm = Number(Math.max(...areasCalibradas.map((area) => area.ancho)).toFixed(2))
         altoCm = Number(Math.max(...areasCalibradas.map((area) => area.alto)).toFixed(2))
       }
-      const porcentaje = areaTotalPx ? Number((areaDaniadaPx / areaTotalPx * 100).toFixed(2)) : 0
+      const porcentajesVista = contadas.map((indice) => (
+        vistas[indice].area_danio_px / vistas[indice].area_total_px * 100
+      ))
+      const porcentaje = porcentajesVista.length
+        ? Number((porcentajesVista.reduce((total, actual) => total + actual, 0) / porcentajesVista.length).toFixed(2))
+        : 0
       const actualizado: Resultado = {
         ...resultado,
         vistas,
@@ -1707,7 +1714,7 @@ function App() {
               {resultado.posible_duplicado && (
                 <section className="card duplicate-confirmation" role="status">
                   <strong>Vistas posiblemente similares</strong>
-                  <p>Confirma que sean lados complementarios del mismo fruto y no muestren zonas superpuestas. Las áreas se suman para estimar la superficie total.</p>
+                  <p>Confirma que sean lados complementarios del mismo fruto y no muestren zonas superpuestas. Cada vista aporta la mitad del porcentaje; las áreas físicas se suman por separado.</p>
                   {confirmacionVistas ? (
                     <div className="confirmation-actions">
                       <button className="button button--primary" onClick={() => setConfirmacionVistas(false)}>Confirmo que son lados complementarios</button>
@@ -1725,7 +1732,7 @@ function App() {
                 <strong>{resultado.porcentaje.toFixed(2)} %</strong>
                 <div className="result-bar"><span style={{ width: `${Math.min(resultado.porcentaje, 100)}%` }} /></div>
                 <small>Área segmentada acumulada: {resultado.area_danio_px?.toLocaleString()} / {resultado.area_total_px?.toLocaleString()} px</small>
-                <small>El porcentaje combina las áreas segmentadas de las vistas contadas. No reconstruye la superficie 3D ni descuenta superposición geométrica; captura lados complementarios.</small>
+                <small>El porcentaje se calcula dentro del contorno de cada vista y promedia sus resultados; con dos vistas, cada una aporta el 50 %. Las áreas en píxeles se muestran acumuladas por separado. No reconstruye la superficie 3D ni compensa zonas superpuestas.</small>
               </section>
               <section className="card">
                 <strong>Grado {resultado.grado} · {NIVEL_TEXTO[resultado.nivel]}</strong>
@@ -1770,7 +1777,7 @@ function App() {
           {confirmacionVistas && (
             <section className="card duplicate-confirmation" role="alertdialog">
               <strong>Confirma que las dos vistas son complementarias</strong>
-              <p>Se detectó similitud entre las imágenes. El porcentaje se calcula sobre la suma de las áreas segmentadas; confirma que las vistas no se superponen.</p>
+              <p>Se detectó similitud entre las imágenes. El porcentaje promedia el daño dentro del contorno de cada vista; confirma que muestran lados complementarios y no zonas superpuestas.</p>
               <div className="confirmation-actions">
                 <button className="button button--primary" onClick={() => setConfirmacionVistas(false)}>Confirmar vistas complementarias</button>
                 <button className="button button--secondary" onClick={() => { setConfirmacionEdicion(null); setResultado(null); setVista('captura') }}>Reemplazar fotografías</button>
