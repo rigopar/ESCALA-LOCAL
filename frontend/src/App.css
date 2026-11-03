@@ -265,7 +265,7 @@ label.button { cursor: pointer; }
 
 .filter-card { display: grid; gap: 12px; align-content: start; }
 .filter-card label, .form-field { display: grid; gap: 7px; color: #65756d; font-size: 12px; font-weight: 600; }
-.filter-card select, .form-field input {
+.filter-card select, .filter-card input, .form-field input {
   width: 100%;
   min-height: 48px;
   padding: 10px 12px;
@@ -504,3 +504,26 @@ label.button { cursor: pointer; }
   .app-shell--auth .page-content { display: grid; justify-items: center; }
   .auth-card { width: min(100%, 500px); margin: 0; padding: 34px; }
 }
+
+/* Contraseña: mostrar/ocultar y requisitos en vivo */
+.password-field { position: relative; display: block; }
+.password-field input { padding-right: 84px; }
+.password-toggle {
+  position: absolute; top: 50%; right: 8px; transform: translateY(-50%);
+  min-height: 34px; padding: 0 10px; border: 0; border-radius: 6px;
+  background: transparent; color: #2f6b52; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.password-toggle:hover { background: #eaf2ed; }
+.password-rules { display: grid; gap: 2px; }
+.password-rule { display: block; color: #8a968f; }
+.password-rule--ok { color: #2f7d57; font-weight: 600; }
+
+/* Daño resaltado en el historial */
+.damage-badge {
+  justify-self: start; padding: 4px 10px; border-radius: 999px;
+  color: #fff; font-size: 14px; font-weight: 800; letter-spacing: .2px;
+}
+.damage-badge--sano { background: #2e9e6b; }
+.damage-badge--leve { background: #e0a800; color: #3a2b00; }
+.damage-badge--moderado { background: #f07a12; }
+.damage-badge--severo { background: #e0262d; }

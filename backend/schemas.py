@@ -28,8 +28,12 @@ def validar_contrasena_nueva(contrasena: str) -> str:
     if len(contrasena.encode("utf-8")) > MAX_BYTES_CONTRASENA:
         raise ValueError("La contraseña es demasiado larga")
     # Misma regla que muestra la pantalla de registro
-    if not any(c.isalpha() for c in contrasena) or not any(c.isdigit() for c in contrasena):
-        raise ValueError("La contraseña debe tener al menos una letra y un número")
+    if (
+        not any(c.isupper() for c in contrasena)
+        or not any(c.islower() for c in contrasena)
+        or not any(c.isdigit() for c in contrasena)
+    ):
+        raise ValueError("La contraseña debe tener mayúscula, minúscula y número")
     return contrasena
 
 

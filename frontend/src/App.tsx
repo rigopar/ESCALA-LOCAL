@@ -3,14 +3,13 @@ import { restablecerContrasena, solicitarRecuperacion } from './api/auth'
 import { ErrorApi } from './api/cliente'
 import { useAuth } from './auth/contexto'
 import {
-  requisitosContrasena, TEXTO_REQUISITOS_CONTRASENA, validarCorreo, validarLogin, validarNuevaContrasena,
+  requisitosContrasena, validarCorreo, validarLogin, validarNuevaContrasena,
   validarRegistro,
   type ErroresFormulario,
 } from './auth/validacion'
 import './App.css'
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
-const APP_NOW = Date.now()
 
 type Fruto = 'jitomate' | 'aguacate'
 type Tejido = 'exterior' | 'cascara' | 'pulpa'
@@ -403,7 +402,11 @@ function App() {
   const mascaraRecorteDanio = useRef<HTMLCanvasElement | null>(null)
   const trazoActivo = useRef(false)
   const [filtroFruto, setFiltroFruto] = useState<'todos' | Fruto>('todos')
-  const [filtroFecha, setFiltroFecha] = useState<'todos' | '7' | '30'>('todos')
+  const [fechaDesde, setFechaDesde] = useState('')
+  const [fechaHasta, setFechaHasta] = useState('')
+  const [estFruto, setEstFruto] = useState<'todos' | Fruto>('todos')
+  const [estDesde, setEstDesde] = useState('')
+  const [estHasta, setEstHasta] = useState('')
   const [paginaHistorial, setPaginaHistorial] = useState(0)
   const [menuAbierto, setMenuAbierto] = useState(false)
   const [cargando, setCargando] = useState(false)
@@ -533,18 +536,35 @@ function App() {
     return () => { cancelado = true }
   }, [vista, vistaEditor, objetivoEditor, resultado])
 
-  const registrosFiltrados = useMemo(() => {
-    const limite = filtroFecha === 'todos' ? 0 : APP_NOW - Number(filtroFecha) * 24 * 60 * 60 * 1000
-    return registros.filter((registro) => (
-      (filtroFruto === 'todos' || registro.fruto === filtroFruto)
-      && (!limite || !registro.fechaMs || registro.fechaMs >= limite)
-    ))
-  }, [filtroFecha, filtroFruto, registros])
-  const registrosPagina = registrosFiltrados.slice(paginaHistorial * 3, paginaHistorial * 3 + 3)
-  const seleccionado = registros.find((registro) => registro.id === registroSeleccionado)
+  const registrosFiltrados = useMemo(
+    () => filtrarRegistros(registros, filtroFruto, fechaDesde, fechaHasta),
+    [fechaDesde, fechaHasta, filtroFruto, registros],
+  )
   const promedio = registros.length
     ? registros.reduce((total, registro) => total + registro.porcentaje, 0) / registros.length
     : 0
+  const registrosEstadisticas = useMemo(
+    () => filtrarRegistros(registros, estFruto, estDesde, estHasta),
+    [estDesde, estFruto, estHasta, registros],
+  )
+  const estadisticas = useMemo(() => {
+    const total = registrosEstadisticas.length
+    const promedioFiltrado = total ? registrosEstadisticas.reduce((suma, r) => suma + r.porcentaje, 0) / total : 0
+    const mayor = registrosEstadisticas.reduce((max, r) => Math.max(max, r.porcentaje), 0)
+    const porNivel = (['sano', 'leve', 'moderado', 'severo'] as Nivel[]).map((nivel) => ({
+      nivel, cantidad: registrosEstadisticas.filter((r) => r.nivel === nivel).length,
+    }))
+    const porFruto = (['jitomate', 'aguacate'] as Fruto[]).map((tipo) => {
+      const delTipo = registrosEstadisticas.filter((r) => r.fruto === tipo)
+      return {
+        tipo, cantidad: delTipo.length,
+        promedio: delTipo.length ? delTipo.reduce((suma, r) => suma + r.porcentaje, 0) / delTipo.length : 0,
+      }
+    })
+    return { total, promedio: promedioFiltrado, mayor, porNivel, porFruto }
+  }, [registrosEstadisticas])
+  const registrosPagina = registrosFiltrados.slice(paginaHistorial * 3, paginaHistorial * 3 + 3)
+  const seleccionado = registros.find((registro) => registro.id === registroSeleccionado)
 
   const cantidadFotos = fruto === 'aguacate' && tejido === 'pulpa' ? 1 : 2
   const quitarFoto = (indice: number) => {
@@ -1366,7 +1386,7 @@ function App() {
               <input type="email" name="correo" autoComplete="email" placeholder="nombre@laboratorio.com" />
             </CampoAcceso>
             <CampoAcceso etiqueta="Contraseña" error={erroresCampo.contrasena}>
-              <input type="password" name="contrasena" autoComplete="current-password" placeholder="Tu contraseña" />
+              <InputContrasena name="contrasena" autoComplete="current-password" placeholder="Tu contraseña" />
             </CampoAcceso>
             <button className="text-button auth-link" type="button" onClick={() => irA('recuperar-acceso')}>¿Olvidaste tu contraseña?</button>
             <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
@@ -1394,13 +1414,13 @@ function App() {
             <CampoAcceso
               etiqueta="Contraseña"
               error={erroresCampo.contrasena}
-              ayuda={`${requisitosContrasena(contrasenaNueva).cumple ? '✓' : '•'} ${TEXTO_REQUISITOS_CONTRASENA}`}
+              ayuda={<RequisitosContrasena contrasena={contrasenaNueva} />}
             >
-              <input type="password" name="contrasena" autoComplete="new-password" placeholder="Mínimo 8 caracteres"
+              <InputContrasena name="contrasena" autoComplete="new-password" placeholder="Mínimo 8 caracteres"
                 onChange={(event) => setContrasenaNueva(event.target.value)} />
             </CampoAcceso>
             <CampoAcceso etiqueta="Confirmar contraseña" error={erroresCampo.confirmacion}>
-              <input type="password" name="confirmacion" autoComplete="new-password" placeholder="Repite la contraseña" />
+              <InputContrasena name="confirmacion" autoComplete="new-password" placeholder="Repite la contraseña" />
             </CampoAcceso>
             <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
               {enviandoAcceso ? 'Creando cuenta…' : 'Crear cuenta'}
@@ -1455,13 +1475,13 @@ function App() {
               <CampoAcceso
                 etiqueta="Nueva contraseña"
                 error={erroresCampo.contrasena}
-                ayuda={`${requisitosContrasena(contrasenaNueva).cumple ? '✓' : '•'} ${TEXTO_REQUISITOS_CONTRASENA}`}
+                ayuda={<RequisitosContrasena contrasena={contrasenaNueva} />}
               >
-                <input type="password" name="contrasena" autoComplete="new-password" placeholder="Mínimo 8 caracteres"
+                <InputContrasena name="contrasena" autoComplete="new-password" placeholder="Mínimo 8 caracteres"
                   onChange={(event) => setContrasenaNueva(event.target.value)} />
               </CampoAcceso>
               <CampoAcceso etiqueta="Confirmar contraseña" error={erroresCampo.confirmacion}>
-                <input type="password" name="confirmacion" autoComplete="new-password" placeholder="Repite la contraseña" />
+                <InputContrasena name="confirmacion" autoComplete="new-password" placeholder="Repite la contraseña" />
               </CampoAcceso>
               <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
                 {enviandoAcceso ? 'Guardando…' : 'Guardar contraseña'}
@@ -1757,7 +1777,6 @@ function App() {
                   : void guardarAnalisis()}
               >{cargando ? 'Guardando…' : registroEnEdicion ? 'Revisar y guardar cambios' : 'Guardar análisis'}</button>}
               <button className="button button--secondary button--wide" onClick={iniciarAnalisis}>Nuevo análisis</button>
-              <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Volver al historial</button>
             </div>
           </div>
         </>
@@ -1880,9 +1899,13 @@ function App() {
           <PageHeading title={registrosFiltrados.length ? 'Historial de análisis' : 'Historial vacío'} subtitle="Consulta y edita tus análisis guardados en Supabase." />
           {mensajeError && <div className="notice notice--warning" role="status">{mensajeError}</div>}
           <section className="card filter-card">
-            <label>Fecha <select value={filtroFecha} onChange={(e) => { setFiltroFecha(e.target.value as 'todos' | '7' | '30'); setPaginaHistorial(0) }} aria-label="Filtrar por fecha"><option value="todos">Todas las fechas</option><option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option></select></label>
-            <label>Fruto <select value={filtroFruto} onChange={(e) => { setFiltroFruto(e.target.value as 'todos' | Fruto); setPaginaHistorial(0) }} aria-label="Filtrar por fruto"><option value="todos">Todos los frutos</option><option value="jitomate">Jitomate</option><option value="aguacate">Aguacate</option></select></label>
-            <button className="button button--primary" onClick={iniciarAnalisis}>Nuevo análisis</button>
+            <FiltrosRegistros
+              fruto={filtroFruto} desde={fechaDesde} hasta={fechaHasta}
+              onFruto={(valor) => { setFiltroFruto(valor); setPaginaHistorial(0) }}
+              onDesde={(valor) => { setFechaDesde(valor); setPaginaHistorial(0) }}
+              onHasta={(valor) => { setFechaHasta(valor); setPaginaHistorial(0) }}
+              onLimpiar={() => { setFiltroFruto('todos'); setFechaDesde(''); setFechaHasta(''); setPaginaHistorial(0) }}
+            />
             <button className="button button--secondary" onClick={exportar} disabled={!registrosFiltrados.length}>Exportar Excel</button>
           </section>
           <div className="history-results">
@@ -1896,10 +1919,9 @@ function App() {
               </section>
             ) : (
               <section className="card empty-card">
-                <h2>Tu primera muestra empieza aquí</h2>
-                <p>◉ Sin análisis guardados</p>
-                <p>Los resultados reales que guardes aparecerán en este historial.</p>
-                <button className="button button--primary" onClick={iniciarAnalisis}>Nuevo análisis</button>
+                <h2>{registros.length ? 'Sin resultados con estos filtros' : 'Tu primera muestra empieza aquí'}</h2>
+                <p>◉ {registros.length ? 'Ningún análisis coincide' : 'Sin análisis guardados'}</p>
+                <p>{registros.length ? 'Cambia el fruto o el rango de fechas para ver más análisis.' : 'Los resultados reales que guardes aparecerán en este historial.'}</p>
               </section>
             )}
           </div>
@@ -1957,19 +1979,47 @@ function App() {
 
       {vista === 'estadisticas' && (
         <>
-          <PageHeading title="Estadísticas" subtitle="Resumen de tus análisis guardados." />
-          <section className="metric-grid">
-            <article className="card metric-card"><span>Muestras analizadas</span><strong>{registros.length}</strong><small>Análisis guardados</small></article>
-            <article className="card metric-card"><span>Promedio de daño</span><strong>{promedio.toFixed(2)} %</strong><small>Segmentación de la superficie visible</small></article>
+          <PageHeading title="Estadísticas" subtitle="Resumen de tus análisis guardados, según los filtros que elijas." />
+          <section className="card filter-card">
+            <FiltrosRegistros
+              fruto={estFruto} desde={estDesde} hasta={estHasta}
+              onFruto={setEstFruto} onDesde={setEstDesde} onHasta={setEstHasta}
+              onLimpiar={() => { setEstFruto('todos'); setEstDesde(''); setEstHasta('') }}
+            />
           </section>
-          <section className="card">
-            <h2>Daño por fruto</h2>
-            {(['jitomate', 'aguacate'] as Fruto[]).map((tipo) => {
-              const cantidad = registros.filter((registro) => registro.fruto === tipo).length
-              return <div className="stat-row" key={tipo}><span>{tipo === 'jitomate' ? '🍅 Jitomate' : '🥑 Aguacate'}</span><strong>{cantidad} muestras</strong><div className="result-bar"><span style={{ width: `${Math.max(12, 100 * cantidad / Math.max(registros.length, 1))}%` }} /></div></div>
-            })}
-          </section>
-          <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Consultar historial</button>
+          {estadisticas.total ? (
+            <>
+              <section className="metric-grid">
+                <article className="card metric-card"><span>Muestras analizadas</span><strong>{estadisticas.total}</strong><small>Con los filtros aplicados</small></article>
+                <article className="card metric-card"><span>Promedio de daño</span><strong>{estadisticas.promedio.toFixed(2)} %</strong><small>Mayor daño: {estadisticas.mayor.toFixed(2)} %</small></article>
+              </section>
+              <section className="card">
+                <h2>Daño promedio por fruto</h2>
+                {estadisticas.porFruto.map(({ tipo, cantidad, promedio }) => (
+                  <div className="stat-row" key={tipo}>
+                    <span>{tipo === 'jitomate' ? '🍅 Jitomate' : '🥑 Aguacate'} · {cantidad} {cantidad === 1 ? 'muestra' : 'muestras'}</span>
+                    <strong>{cantidad ? `${promedio.toFixed(2)} %` : 'Sin datos'}</strong>
+                    <div className="result-bar"><span style={{ width: `${cantidad ? Math.min(promedio, 100) : 0}%` }} /></div>
+                  </div>
+                ))}
+              </section>
+              <section className="card">
+                <h2>Muestras por nivel de daño</h2>
+                {estadisticas.porNivel.map(({ nivel, cantidad }) => (
+                  <div className="stat-row" key={nivel}>
+                    <span className={`level level--${nivel}`}>● {NIVEL_TEXTO[nivel]}</span>
+                    <strong>{cantidad}</strong>
+                    <div className="result-bar"><span style={{ width: `${100 * cantidad / estadisticas.total}%` }} /></div>
+                  </div>
+                ))}
+              </section>
+            </>
+          ) : (
+            <section className="card empty-card">
+              <h2>{registros.length ? 'Sin datos con estos filtros' : 'Aún no hay estadísticas'}</h2>
+              <p>{registros.length ? 'Cambia el fruto o el rango de fechas.' : 'Guarda tu primer análisis para ver el resumen aquí.'}</p>
+            </section>
+          )}
         </>
       )}
 
@@ -2080,10 +2130,42 @@ function App() {
   )
 }
 
+// Filtra por fruto y por rango de fechas (inclusive); las fechas llegan como AAAA-MM-DD
+function filtrarRegistros(registros: Registro[], fruto: 'todos' | Fruto, desde: string, hasta: string) {
+  const inicio = desde ? new Date(`${desde}T00:00:00`).getTime() : 0
+  const fin = hasta ? new Date(`${hasta}T23:59:59.999`).getTime() : Infinity
+  return registros.filter((registro) => (
+    (fruto === 'todos' || registro.fruto === fruto)
+    && (!registro.fechaMs || (registro.fechaMs >= inicio && registro.fechaMs <= fin))
+  ))
+}
+
+function FiltrosRegistros({ fruto, desde, hasta, onFruto, onDesde, onHasta, onLimpiar }: {
+  fruto: 'todos' | Fruto
+  desde: string
+  hasta: string
+  onFruto: (valor: 'todos' | Fruto) => void
+  onDesde: (valor: string) => void
+  onHasta: (valor: string) => void
+  onLimpiar: () => void
+}) {
+  const rangoInvalido = Boolean(desde && hasta && desde > hasta)
+  const hayFiltros = fruto !== 'todos' || Boolean(desde || hasta)
+  return (
+    <>
+      <label>Fecha inicial <input type="date" value={desde} max={hasta || undefined} onChange={(e) => onDesde(e.target.value)} aria-label="Fecha inicial" /></label>
+      <label>Fecha final <input type="date" value={hasta} min={desde || undefined} onChange={(e) => onHasta(e.target.value)} aria-label="Fecha final" /></label>
+      {rangoInvalido && <small className="field-message field-message--error">La fecha inicial no puede ser posterior a la final.</small>}
+      <label>Fruto <select value={fruto} onChange={(e) => onFruto(e.target.value as 'todos' | Fruto)} aria-label="Filtrar por fruto"><option value="todos">Todos los frutos</option><option value="jitomate">Jitomate</option><option value="aguacate">Aguacate</option></select></label>
+      {hayFiltros && <button className="button button--secondary" type="button" onClick={onLimpiar}>Limpiar filtros</button>}
+    </>
+  )
+}
+
 function CampoAcceso({ etiqueta, error, ayuda, children }: {
   etiqueta: string
   error?: string
-  ayuda?: string
+  ayuda?: ReactNode
   children: ReactNode
 }) {
   return (
@@ -2093,6 +2175,41 @@ function CampoAcceso({ etiqueta, error, ayuda, children }: {
       {error ? <span className="field-message field-message--error">{error}</span>
         : ayuda && <span className="field-message">{ayuda}</span>}
     </label>
+  )
+}
+
+// Campo de contraseña con botón para mostrar u ocultar lo escrito
+function InputContrasena({ name, autoComplete, placeholder, onChange }: {
+  name: string
+  autoComplete: string
+  placeholder: string
+  onChange?: (event: ChangeEvent<HTMLInputElement>) => void
+}) {
+  const [visible, setVisible] = useState(false)
+  return (
+    <span className="password-field">
+      <input type={visible ? 'text' : 'password'} name={name} autoComplete={autoComplete} placeholder={placeholder} onChange={onChange} />
+      <button
+        type="button"
+        className="password-toggle"
+        onClick={() => setVisible((actual) => !actual)}
+        aria-label={visible ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+        aria-pressed={visible}
+      >{visible ? 'Ocultar' : 'Mostrar'}</button>
+    </span>
+  )
+}
+
+// Lista de requisitos que se va marcando mientras se escribe
+function RequisitosContrasena({ contrasena }: { contrasena: string }) {
+  return (
+    <span className="password-rules">
+      {requisitosContrasena(contrasena).lista.map((requisito) => (
+        <span key={requisito.texto} className={requisito.ok ? 'password-rule password-rule--ok' : 'password-rule'}>
+          {requisito.ok ? '✓' : '•'} {requisito.texto}
+        </span>
+      ))}
+    </span>
   )
 }
 
@@ -2114,7 +2231,7 @@ function RecordCard({ registro, onClick, onEdit }: { registro: Registro; onClick
     <article className="card record-card">
       <button className="record-main" onClick={onClick}>
         <Fruta fruto={registro.fruto} src={registro.imagen} alt="" />
-        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {registro.porcentaje.toFixed(2)} % · Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)}</strong><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small>{registro.id}</small><small>{registro.fecha}</small><small className={`level level--${registro.nivel}`}>● {NIVEL_TEXTO[registro.nivel]}</small></span>
+        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)}</strong><span className={`damage-badge damage-badge--${registro.nivel}`}>Daño {registro.porcentaje.toFixed(2)} %</span><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small>{registro.id}</small><small>{registro.fecha}</small><small className={`level level--${registro.nivel}`}>● {NIVEL_TEXTO[registro.nivel]}</small></span>
       </button>
       <button className="button button--secondary" onClick={onClick}>Ver detalle</button>
       {onEdit && <button className="button button--secondary" onClick={onEdit}>Editar análisis</button>}
