@@ -9,7 +9,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-002 | 2026-11-03 | Docente (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
 | CC-003 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente probar con fotos reales |
 | CC-004 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente confirmar la corrección del 413 |
-| CC-005 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
+| CC-005 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente probar con las fotos originales |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -94,4 +94,5 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Impacto:** las fotos que ya funcionaban (jitomate rojo, aguacate de pulpa) siguen usando el método anterior; el nuevo solo entra cuando el primero no es confiable. Probado con capturas reales: el contorno de las dos vistas del aguacate oscuro pasó de cubrir una parte o el fondo a ajustarse al fruto.
 **Límite:** esto mejora el contorno del fruto, no la detección de manchas. En frutos de piel oscura el daño sigue sin detectarse de forma confiable con OpenCV; se resuelve con el modelo YOLO.
 **Verificación:** 88 pruebas del backend pasan (87 + 1 nueva).
-**Pendiente:** despliegue del backend y prueba con las fotos originales.
+**Desplegado:** 2026-11-03, API en Vercel.
+**Pendiente:** prueba con las fotos originales.
