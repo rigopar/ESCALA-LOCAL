@@ -14,10 +14,10 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-007 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
 | CC-008 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
 | CC-009 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
-| CC-010 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
-| CC-011 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
-| CC-012 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
-| CC-013 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
+| CC-010 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado |
+| CC-011 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado |
+| CC-012 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado |
+| CC-013 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -168,7 +168,8 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | 2 | "Seguir editando" pasa a "Volver al editor", "Guardar avance y seguir editando" a "Guardar y seguir editando" y "Cancelar" a "Salir sin guardar" | Editor de análisis | Los nombres se parecían y no decían si guardaban o no |
 
 **Verificación:** compilación y lint del frontend sin errores.
-**Pendiente:** despliegue y prueba.
+**Desplegado:** 2026-11-03, frontend en Vercel.
+**Pendiente:** prueba.
 
 ## CC-011 · Coherencia al capturar y reemplazar fotografías
 
@@ -180,7 +181,8 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | 2 | En el editor, cada foto tiene "Reemplazar esta foto"; el botón general pasa a "Agregar fotografía faltante" y solo aparece si falta una vista | Editor de análisis | "Agregar o reemplazar fotografías" borraba las dos fotos y dejaba solo la nueva |
 
 **Verificación:** compilación del frontend sin errores.
-**Pendiente:** despliegue y prueba.
+**Desplegado:** 2026-11-03, frontend en Vercel.
+**Pendiente:** prueba.
 
 ## CC-012 · Barra superior sin etiqueta repetida
 
@@ -191,7 +193,8 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | 1 | Se quita la etiqueta "ANÁLISIS"; arriba queda solo el avatar con el menú de cuenta | Barra superior | La etiqueta no informaba nada. Se probó mostrar nombre y correo arriba, pero ya aparecen en la barra lateral junto a "Salir", así que se dejó solo ahí |
 
 **Verificación:** compilación del frontend sin errores.
-**Pendiente:** despliegue y prueba.
+**Desplegado:** 2026-11-03, frontend en Vercel.
+**Pendiente:** prueba.
 
 ## CC-013 · Botón de ayuda y correo de soporte
 
@@ -204,4 +207,5 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 
 **Nota:** solo se usa la dirección (pública). La contraseña de la cuenta no se guarda en el repositorio. Para que la app envíe correos de recuperación desde esa cuenta hay que configurar las variables `SMTP_*` en Vercel con una contraseña de aplicación (pendiente, lo hace el equipo).
 **Verificación:** compilación del frontend sin errores.
-**Pendiente:** despliegue y prueba.
+**Desplegado:** 2026-11-03, frontend en Vercel.
+**Pendiente:** prueba.
