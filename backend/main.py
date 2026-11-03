@@ -106,7 +106,7 @@ def analizar_con_yolo(img: np.ndarray) -> dict:
     gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if gris.mean() < 50:
         raise HTTPException(422, "La imagen está muy oscura. Tome la foto con mejor iluminación.")
-    if cv2.Laplacian(gris, cv2.CV_64F).var() < 30:
+    if _nitidez(gris) < UMBRAL_NITIDEZ:
         raise HTTPException(422, "La imagen está desenfocada. Mantenga el celular quieto al tomar la foto.")
 
     prediccion = cargar_modelo_yolo().predict(
@@ -224,6 +224,24 @@ def verificar_fruto_coincide(img: np.ndarray, fruto: str, numero_vista: int) -> 
         )
 
 
+UMBRAL_NITIDEZ = 25.0
+
+
+def _nitidez(gris: np.ndarray) -> float:
+    """Varianza del laplaciano medida siempre a 320 px de lado mayor.
+
+    A 800 px, un jitomate brillante sobre un fondo liso puede dar valores muy bajos aunque la
+    foto esté enfocada (8.6 en una foto real), mientras que a 320 px da cerca de 50. Una foto
+    desenfocada (aunque sea poco) cae por debajo de 20 a esa escala, así que la medida sigue
+    distinguiendo lo movido de lo simplemente suave y no depende de la resolución de origen.
+    """
+    lado = max(gris.shape[:2])
+    if lado > 320:
+        factor = 320 / lado
+        gris = cv2.resize(gris, None, fx=factor, fy=factor, interpolation=cv2.INTER_AREA)
+    return float(cv2.Laplacian(gris, cv2.CV_64F).var())
+
+
 def _contorno_dudoso(contorno: np.ndarray, forma: tuple[int, ...]) -> bool:
     """El contorno por saturación no es confiable si toca el borde de la foto o es muy irregular."""
     alto, ancho = forma[:2]
@@ -304,7 +322,7 @@ def analizar_imagen(img: np.ndarray) -> dict:
     # Validación de calidad (RF-14)
     if gris.mean() < 50:
         raise HTTPException(422, "La imagen está muy oscura. Tome la foto con mejor iluminación.")
-    if cv2.Laplacian(gris, cv2.CV_64F).var() < 30:
+    if _nitidez(gris) < UMBRAL_NITIDEZ:
         raise HTTPException(422, "La imagen está desenfocada. Mantenga el celular quieto al tomar la foto.")
 
     # Segmentar por cromaticidad: la luminancia por sí sola confunde sombras

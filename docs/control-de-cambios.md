@@ -13,6 +13,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-006 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
 | CC-007 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
 | CC-008 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
+| CC-009 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -138,3 +139,16 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Verificación:** 89 pruebas del backend pasan.
 **Desplegado:** 2026-11-03, API en Vercel.
 **Pendiente:** prueba con las fotos que fallaban.
+
+## CC-009 · Detección de fotos desenfocadas más confiable
+
+**Rama:** `feature/ajustes-ui` (mismo PR #17)
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | La nitidez se mide siempre a 320 px de lado mayor y el umbral pasa de 30 a 25 | Backend (`main.py`, `_nitidez`, `UMBRAL_NITIDEZ`; analizadores OpenCV y YOLO) | Una foto real de jitomate brillante sobre mármol, enfocada, daba nitidez 8.6 a 800 px y se rechazaba como desenfocada |
+
+**Evidencia:** con dos fotos reales del equipo, la nitidez a 320 px es 50.8 y 48.6 (pasan); las mismas fotos con desenfoque leve dan 19.3 y 11.3 (se rechazan). Antes, a 800 px, daban 8.6 y 39.2, así que la primera se rechazaba y la segunda pasaba por poco.
+**Verificación:** 89 pruebas del backend pasan.
+**Defecto conocido (sin cambio):** en la foto de jitomate con moho visible (dos lesiones grises con halo blanco) el análisis con OpenCV da 0.00 %. Las lesiones son más claras que la piel, y la regla actual busca zonas más oscuras. Se probó detectar la pérdida de saturación y no es confiable (0.2 %, y los reflejos brillantes podrían marcarse como daño). Se resuelve con el modelo YOLO entrenado con ejemplos como este.
+**Pendiente:** despliegue y prueba.
