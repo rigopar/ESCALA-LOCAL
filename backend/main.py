@@ -224,6 +224,52 @@ def verificar_fruto_coincide(img: np.ndarray, fruto: str, numero_vista: int) -> 
         )
 
 
+def _contorno_dudoso(contorno: np.ndarray, forma: tuple[int, ...]) -> bool:
+    """El contorno por saturación no es confiable si toca el borde de la foto o es muy irregular."""
+    alto, ancho = forma[:2]
+    x, y, w, h = cv2.boundingRect(contorno)
+    if x <= 1 or y <= 1 or x + w >= ancho - 1 or y + h >= alto - 1:
+        return True
+    casco = cv2.contourArea(cv2.convexHull(contorno))
+    return casco > 0 and cv2.contourArea(contorno) / casco < 0.85
+
+
+def _contorno_por_fondo(img: np.ndarray) -> np.ndarray | None:
+    """Segmenta el fruto por su diferencia con el color del fondo.
+
+    Sirve para frutos oscuros o poco saturados (un aguacate Hass casi negro sobre un fondo
+    claro), donde la saturación falla. Ignora los objetos que tocan el borde de la foto,
+    porque el fruto debe verse completo dentro del encuadre (RF-14).
+    """
+    alto, ancho = img.shape[:2]
+    lab = cv2.cvtColor(cv2.GaussianBlur(img, (5, 5), 0), cv2.COLOR_BGR2LAB).astype(np.float32)
+    grosor = max(4, int(min(alto, ancho) * 0.04))
+    borde = np.concatenate([
+        lab[:grosor].reshape(-1, 3), lab[-grosor:].reshape(-1, 3),
+        lab[:, :grosor].reshape(-1, 3), lab[:, -grosor:].reshape(-1, 3),
+    ])
+    distancia = np.sqrt(((lab - np.median(borde, axis=0)) ** 2).sum(axis=2))
+    escala = np.clip(distancia * 4, 0, 255).astype(np.uint8)
+    umbral, _ = cv2.threshold(escala, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    mascara = (escala > max(umbral, 60)).astype(np.uint8) * 255
+    tam = max(3, min(15, int(min(alto, ancho) * 0.02) | 1))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (tam, tam))
+    mascara = cv2.morphologyEx(mascara, cv2.MORPH_CLOSE, kernel)
+    mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, kernel)
+    cantidad, etiquetas, estadisticas, _ = cv2.connectedComponentsWithStats(mascara)
+    mejor, area_mejor = None, 0
+    for i in range(1, cantidad):
+        x, y, w, h, area = estadisticas[i]
+        if x <= 1 or y <= 1 or x + w >= ancho - 1 or y + h >= alto - 1:
+            continue
+        if area > area_mejor:
+            mejor, area_mejor = i, int(area)
+    if mejor is None or area_mejor < 0.05 * alto * ancho:
+        return None
+    contornos, _ = cv2.findContours((etiquetas == mejor).astype(np.uint8) * 255, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    return max(contornos, key=cv2.contourArea) if contornos else None
+
+
 def analizar_imagen(img: np.ndarray) -> dict:
     # Reducir imágenes grandes para que el análisis sea rápido (RNF-02)
     alto, ancho = img.shape[:2]
@@ -259,11 +305,15 @@ def analizar_imagen(img: np.ndarray) -> dict:
     mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, kernel)
 
     contornos, _ = cv2.findContours(mascara, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if not contornos:
-        raise HTTPException(422, "No se detectó ningún fruto en la imagen.")
 
     # Se toma el objeto más grande como el fruto
-    contorno = max(contornos, key=cv2.contourArea)
+    contorno = max(contornos, key=cv2.contourArea) if contornos else None
+    if contorno is None or _contorno_dudoso(contorno, gris.shape):
+        alterno = _contorno_por_fondo(img)
+        if alterno is not None:
+            contorno = alterno
+    if contorno is None:
+        raise HTTPException(422, "No se detectó ningún fruto en la imagen.")
     mascara_fruto = np.zeros_like(gris)
     cv2.drawContours(mascara_fruto, [contorno], -1, 255, cv2.FILLED)
 

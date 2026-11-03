@@ -187,3 +187,15 @@ def test_foto_que_coincide_con_el_fruto_se_acepta(client):
     assert enviar(client, "jitomate", fotos).status_code == 200
     r = enviar(client, "aguacate", [archivo(foto_fruto(manchas=1, color=COLOR_AGUACATE))], tipo_tejido="pulpa")
     assert r.status_code == 200, r.text
+
+
+def test_fruto_oscuro_sobre_fondo_claro_se_segmenta_completo(client):
+    """Un aguacate casi negro (poca saturación) debe medirse completo, no solo una parte."""
+    img = foto_fruto(color=(40, 42, 41))
+    # Objeto oscuro pegado al borde superior, como el desorden del fondo de una foto real
+    cv2.rectangle(img, (0, 0), (img.shape[1], 90), (50, 50, 50), -1)
+    r = enviar(client, "aguacate", [archivo(img)], tipo_tejido="pulpa")
+    assert r.status_code == 200, r.text
+    esperada = 3.1416 * (640 // 3) * (800 // 3)
+    area = r.json()["area_total_px"]
+    assert 0.85 * esperada <= area <= 1.15 * esperada, (area, esperada)

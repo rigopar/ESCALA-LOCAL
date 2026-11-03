@@ -8,7 +8,8 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-001 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · en revisión |
 | CC-002 | 2026-11-03 | Docente (vía Omar) | Omar con Claude | #17 | Desplegado a la demo |
 | CC-003 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente probar con fotos reales |
-| CC-004 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue de la corrección |
+| CC-004 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado a la demo · pendiente confirmar la corrección del 413 |
+| CC-005 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -80,3 +81,17 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Observación (sin cambio):** el análisis con OpenCV no detecta las manchas pequeñas del aguacate (0.00 %). Se probaron umbrales más sensibles con las capturas y no mejoran de forma confiable; la solución es el modelo YOLO entrenado con el etiquetado de daño en Roboflow.
 **Desplegado:** primera parte (HEIF y selector) el 2026-11-03; la reducción de fotos grandes queda pendiente de despliegue.
 **Pendiente:** prueba con fotos HEIF reales tras el despliegue.
+
+## CC-005 · Detección del contorno en aguacates oscuros
+
+**Rama:** `feature/ajustes-ui` (mismo PR #17)
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Si el contorno por saturación no es confiable (toca el borde de la foto o es muy irregular), se usa un segundo método basado en la diferencia con el color del fondo, que ignora objetos pegados al borde | Backend (`main.py`, `_contorno_por_fondo`) | En la demo, un aguacate Hass casi negro se medía solo en parte, o se tomaba el fondo oscuro como fruto |
+| 2 | Prueba nueva con un fruto oscuro y desorden pegado al borde; falla con el código anterior y pasa con el nuevo | Backend (`tests/`) | Evitar que el problema regrese |
+
+**Impacto:** las fotos que ya funcionaban (jitomate rojo, aguacate de pulpa) siguen usando el método anterior; el nuevo solo entra cuando el primero no es confiable. Probado con capturas reales: el contorno de las dos vistas del aguacate oscuro pasó de cubrir una parte o el fondo a ajustarse al fruto.
+**Límite:** esto mejora el contorno del fruto, no la detección de manchas. En frutos de piel oscura el daño sigue sin detectarse de forma confiable con OpenCV; se resuelve con el modelo YOLO.
+**Verificación:** 88 pruebas del backend pasan (87 + 1 nueva).
+**Pendiente:** despliegue del backend y prueba con las fotos originales.
