@@ -1844,7 +1844,7 @@ function App() {
                   <p><strong>{confirmacionEdicion.porcentaje.toFixed(2)} % · Grado {confirmacionEdicion.grado}</strong></p>
                   <div className="confirmation-actions">
                     <button className="button button--primary" disabled={cargando || confirmacionVistas} onClick={() => void guardarAnalisis(confirmacionEdicion)}>{cargando ? 'Guardando…' : 'Confirmar y guardar'}</button>
-                    <button className="button button--secondary" disabled={cargando} onClick={() => setConfirmacionEdicion(null)}>Seguir editando</button>
+                    <button className="button button--secondary" disabled={cargando} onClick={() => setConfirmacionEdicion(null)}>Volver al editor</button>
                   </div>
                 </section>
               )}
@@ -1947,13 +1947,13 @@ function App() {
                   <p><strong>{confirmacionEdicion.porcentaje.toFixed(2)} % · Grado {confirmacionEdicion.grado}</strong></p>
                   <div className="confirmation-actions">
                     <button className="button button--primary" disabled={cargando || confirmacionVistas} onClick={() => void guardarAnalisis(confirmacionEdicion)}>{cargando ? 'Guardando…' : 'Confirmar y guardar'}</button>
-                    <button className="button button--secondary" disabled={cargando || confirmacionVistas} onClick={() => void guardarAnalisis(confirmacionEdicion, true)}>{cargando ? 'Guardando…' : 'Guardar avance y seguir editando'}</button>
+                    <button className="button button--secondary" disabled={cargando || confirmacionVistas} onClick={() => void guardarAnalisis(confirmacionEdicion, true)}>{cargando ? 'Guardando…' : 'Guardar y seguir editando'}</button>
                     <button className="button button--secondary" disabled={cargando} onClick={() => setConfirmacionEdicion(null)}>Seguir editando</button>
                   </div>
                 </section>
               )}
-              <button className="button button--primary button--wide" disabled={cargando} onClick={() => void guardarMascaraEditada()}>Recalcular y revisar cambios</button>
-              <button className="button button--secondary button--wide" disabled={cargando} onClick={() => irA(registroEnEdicion ? 'detalle' : 'resultado')}>Cancelar</button>
+              {!confirmacionEdicion && <button className="button button--primary button--wide" disabled={cargando} onClick={() => void guardarMascaraEditada()}>Recalcular y revisar cambios</button>}
+              <button className="button button--secondary button--wide" disabled={cargando} onClick={() => irA(registroEnEdicion ? 'detalle' : 'resultado')}>Salir sin guardar</button>
             </div>
           </div>
         </>
