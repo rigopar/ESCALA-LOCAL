@@ -96,6 +96,42 @@ def crear_url_firmada(ruta: str, segundos: int = 600) -> str:
     return f"{base_url}{firmado if firmado.startswith(prefijo) else prefijo + '/' + firmado.lstrip('/')}"
 
 
+def crear_urls_firmadas(rutas: list[str], segundos: int = 600) -> dict[str, str | None]:
+    """Enlaces temporales para varias rutas con una sola petición a Supabase.
+
+    Si una ruta no existe o falla, su valor es None; no se cae toda la lista.
+    """
+    if not rutas:
+        return {}
+    base_url, clave, bucket = _configuracion()
+    destino = f"{base_url}/storage/v1/object/sign/{quote(bucket, safe='')}"
+    respuesta = _solicitar(
+        "POST",
+        destino,
+        clave,
+        contenido=json.dumps({"expiresIn": segundos, "paths": rutas}).encode("utf-8"),
+    )
+    try:
+        elementos = json.loads(respuesta)
+        if not isinstance(elementos, list):
+            raise TypeError
+    except (json.JSONDecodeError, TypeError) as error:
+        raise HTTPException(502, "Supabase Storage devolvió enlaces de descarga inválidos.") from error
+    prefijo = "/storage/v1"
+    enlaces: dict[str, str | None] = {ruta: None for ruta in rutas}
+    for elemento in elementos:
+        if not isinstance(elemento, dict) or elemento.get("error"):
+            continue
+        ruta, firmado = elemento.get("path"), elemento.get("signedURL")
+        if ruta not in enlaces or not isinstance(firmado, str) or not firmado:
+            continue
+        if firmado.startswith("https://"):
+            enlaces[ruta] = firmado
+        else:
+            enlaces[ruta] = f"{base_url}{firmado if firmado.startswith(prefijo) else prefijo + '/' + firmado.lstrip('/')}"
+    return enlaces
+
+
 def obtener_objeto_opcional(ruta: str) -> bytes | None:
     base_url, clave, bucket = _configuracion()
     destino = (

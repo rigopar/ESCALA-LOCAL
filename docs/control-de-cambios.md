@@ -21,6 +21,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-014 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado |
 | CC-015 | 2026-11-03 | Carlos (PR #18) y Omar con Claude | #17 | Desplegado |
 | CC-016 | 2026-11-05 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
+| CC-017 | 2026-11-05 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -263,3 +264,19 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Límites:** la instalación no permite analizar sin internet, porque el análisis se hace en la API. El botón "Instalar app" no se pudo probar en el navegador de pruebas; hay que comprobarlo en Chrome o en un celular Android. `npm audit` marca 6 avisos de gravedad baja y moderada en `workbox-build`, una herramienta que solo se usa al compilar y no se envía a los usuarios.
 **Despliegue:** además de `src`, hay que copiar `public`, `index.html`, `vite.config.ts`, `package.json` y `package-lock.json` a la carpeta que se despliega.
 **Pendiente:** despliegue y prueba de instalación en un dispositivo.
+
+## CC-017 · Miniaturas en el historial desde otros dispositivos
+
+**Rama:** `feature/ajustes-ui` (mismo PR #17)
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | La lista del historial (`GET /api/analisis`) devuelve para cada análisis el enlace temporal (1 hora) de su primera foto | Backend (`analisis.py`) | En un dispositivo distinto al que hizo el análisis, la tarjeta mostraba la ilustración por defecto porque la lista no traía fotos y no había copia local |
+| 2 | Los enlaces de toda la página se piden a Supabase Storage en **una sola petición** (`crear_urls_firmadas`) | Backend (`storage.py`) | Pedirlos uno por uno costaría una petición por análisis |
+| 3 | Si Storage falla, la lista sigue saliendo, sin miniaturas | Backend | Que un fallo de imágenes no deje sin historial |
+| 4 | Si el enlace de una foto vence o no carga, la tarjeta muestra la ilustración en lugar de una imagen rota | Frontend (`Fruta`) | Evitar el ícono de imagen rota |
+
+**Prueba de costo (antes de implementar):** con latencia simulada de 0.10 s por petición a Storage, 100 análisis tardaban 10.1 s uno por uno y 0.10 s en lote; con 0.25 s, 25.1 s contra 0.25 s. Uno por uno habría superado el límite de 10 s de las funciones de Vercel.
+**Verificación:** 106 pruebas del backend pasan (6 nuevas); compilación y lint del frontend sin errores.
+**Límite conocido:** la petición por lote a Supabase está probada con una simulación, no con Storage real; hay que comprobarla en producción.
+**Pendiente:** despliegue y prueba en el celular.

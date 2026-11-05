@@ -379,9 +379,11 @@ function esNivel(valor: unknown): valor is Nivel {
 }
 
 function Fruta({ fruto, src, alt }: { fruto: Fruto; src?: string; alt: string }) {
+  // Si el enlace de la foto venció o no carga, se muestra la ilustración en lugar de una imagen rota
+  const [falloSrc, setFalloSrc] = useState<string | null>(null)
   return (
     <div className={`fruit-photo fruit-photo--${fruto}`}>
-      {src ? <img src={src} alt={alt} /> : <span className="fruit-placeholder" role="img" aria-label={alt}><i aria-hidden="true" /></span>}
+      {src && falloSrc !== src ? <img src={src} alt={alt} onError={() => setFalloSrc(src)} /> : <span className="fruit-placeholder" role="img" aria-label={alt}><i aria-hidden="true" /></span>}
     </div>
   )
 }
