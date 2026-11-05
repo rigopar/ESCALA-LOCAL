@@ -558,3 +558,7 @@ label.button { cursor: pointer; }
 .help-popover ul { margin: 0; padding-left: 18px; color: #3d5a4f; font-size: 13px; line-height: 1.5; }
 .help-popover .button { text-align: center; text-decoration: none; }
 .help-popover small { color: #5f6f68; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+
+.install-trigger { min-height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: #23664f; color: #fff; font-size: 12px; font-weight: 650; cursor: pointer; }
+.install-trigger:hover { background: #1b4a3c; }
+.help-install { padding: 8px 10px; border-radius: 8px; background: #eef5f1; color: #28483b; }

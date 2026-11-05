@@ -102,6 +102,13 @@ type Registro = {
   resultadoCompleto?: Resultado
 }
 
+// El navegador avisa que la app se puede instalar con este evento (Chrome, Edge y Android)
+type EventoInstalar = Event & { prompt: () => Promise<void>, userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }
+
+const esIphone = /iphone|ipad|ipod/i.test(navigator.userAgent)
+const yaInstalada = () => window.matchMedia('(display-mode: standalone)').matches
+  || (navigator as Navigator & { standalone?: boolean }).standalone === true
+
 const CORREO_SOPORTE = 'escala.itt.soporte@gmail.com'
 
 function enlaceReporte(nombre: string, correo: string, pantalla: string, error: string) {
@@ -473,6 +480,30 @@ function App() {
   const [detalleDesdeHistorial, setDetalleDesdeHistorial] = useState(true)
   const [menuAbierto, setMenuAbierto] = useState(false)
   const [ayudaAbierta, setAyudaAbierta] = useState(false)
+  const [eventoInstalar, setEventoInstalar] = useState<EventoInstalar | null>(null)
+  const [instalada, setInstalada] = useState(yaInstalada)
+
+  useEffect(() => {
+    const alOfrecer = (event: Event) => {
+      event.preventDefault()   // se muestra el botón propio en lugar del aviso del navegador
+      setEventoInstalar(event as EventoInstalar)
+    }
+    const alInstalar = () => { setInstalada(true); setEventoInstalar(null) }
+    window.addEventListener('beforeinstallprompt', alOfrecer)
+    window.addEventListener('appinstalled', alInstalar)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', alOfrecer)
+      window.removeEventListener('appinstalled', alInstalar)
+    }
+  }, [])
+
+  const instalarApp = async () => {
+    if (!eventoInstalar) return
+    await eventoInstalar.prompt()
+    const { outcome } = await eventoInstalar.userChoice
+    if (outcome === 'accepted') setInstalada(true)
+    setEventoInstalar(null)   // el evento solo sirve una vez
+  }
   const [cargando, setCargando] = useState(false)
   const [mensajeError, setMensajeError] = useState('')
   const [exportInfo, setExportInfo] = useState<{ nombre: string; cantidad: number } | null>(null)
@@ -1476,6 +1507,9 @@ function App() {
             </button>
             <div className="breadcrumbs"><span>Laboratorio</span><span aria-hidden="true">/</span><strong>Supervisión y calidad</strong></div>
             <div className="header-actions">
+              {eventoInstalar && !instalada && (
+                <button className="install-trigger" onClick={() => void instalarApp()}>Instalar app</button>
+              )}
               <div className="help-wrap">
                 <button className="help-trigger" onClick={() => setAyudaAbierta((abierta) => !abierta)} aria-expanded={ayudaAbierta}>Ayuda</button>
                 {ayudaAbierta && (
@@ -1487,6 +1521,15 @@ function App() {
                       <li>Celular quieto para que la imagen salga enfocada.</li>
                       <li>Fondo liso y claro.</li>
                     </ul>
+                    {!instalada && (
+                      <small className="help-install">
+                        {eventoInstalar
+                          ? 'Puedes instalar Escala en este dispositivo con el botón "Instalar app".'
+                          : esIphone
+                            ? 'Para instalar Escala en iPhone, abre Compartir y elige "Agregar a pantalla de inicio".'
+                            : 'Para instalar Escala, usa la opción "Instalar" del menú del navegador.'}
+                      </small>
+                    )}
                     <a className="button button--secondary" href={enlaceReporte(usuario?.nombre ?? '', usuario?.correo ?? '', vista, mensajeError)}>Reportar un problema</a>
                     <small>También puedes escribirnos a <a href={`mailto:${CORREO_SOPORTE}`}>{CORREO_SOPORTE}</a></small>
                   </div>

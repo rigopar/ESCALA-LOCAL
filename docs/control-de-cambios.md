@@ -20,6 +20,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-013 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado |
 | CC-014 | 2026-11-03 | Equipo (vía Omar) | Omar con Claude | #17 | Desplegado |
 | CC-015 | 2026-11-03 | Carlos (PR #18) y Omar con Claude | #17 | Desplegado |
+| CC-016 | 2026-11-05 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -245,3 +246,20 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Verificación:** la mezcla no tuvo conflictos; 100 pruebas del backend pasan (incluye las nuevas de Carlos); compilación y lint del frontend sin errores.
 **Desplegado:** 2026-11-03, API y frontend en Vercel.
 **Pendiente:** probar el cálculo con dos vistas.
+
+## CC-016 · Escala como aplicación instalable (PWA)
+
+**Rama:** `feature/ajustes-ui` (mismo PR #17)
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Manifiesto de la aplicación (nombre, colores, modo `standalone`) e íconos de 192 y 512 px, uno "maskable" y el de iPhone, hechos con el logo de Escala | Frontend (`vite.config.ts`, `public/icons/`, `index.html`) | Que el navegador permita instalar Escala como una aplicación |
+| 2 | Service worker con `vite-plugin-pwa` y actualización automática | Frontend | Requisito de instalación; con la actualización automática no se quedan versiones viejas después de un despliegue |
+| 3 | El service worker solo guarda la parte visual (16 archivos, unos 456 KB). Las peticiones a `/api/` y la librería HEIF no se guardan | Frontend | Que los análisis y los datos siempre vengan del servidor y la instalación sea ligera |
+| 4 | Botón "Instalar app" en la barra superior (solo aparece si el navegador lo permite y la app no está instalada) y una nota en Ayuda con los pasos para iPhone y otros navegadores | Frontend (`App.tsx`) | Hacer visible la instalación sin depender del menú del navegador |
+| 5 | Dependencias nuevas de desarrollo: `vite-plugin-pwa` y `workbox-window` | `package.json` | Generar el service worker |
+
+**Verificación:** compilación y lint sin errores; con la versión compilada servida en local, Chrome no reporta errores de instalación, el service worker queda activo, el manifiesto tiene nombre, modo `standalone` y 3 íconos, y en el caché no hay peticiones a la API.
+**Límites:** la instalación no permite analizar sin internet, porque el análisis se hace en la API. El botón "Instalar app" no se pudo probar en el navegador de pruebas; hay que comprobarlo en Chrome o en un celular Android. `npm audit` marca 6 avisos de gravedad baja y moderada en `workbox-build`, una herramienta que solo se usa al compilar y no se envía a los usuarios.
+**Despliegue:** además de `src`, hay que copiar `public`, `index.html`, `vite.config.ts`, `package.json` y `package-lock.json` a la carpeta que se despliega.
+**Pendiente:** despliegue y prueba de instalación en un dispositivo.
