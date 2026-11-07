@@ -265,7 +265,7 @@ label.button { cursor: pointer; }
 
 .filter-card { display: grid; gap: 12px; align-content: start; }
 .filter-card label, .form-field { display: grid; gap: 7px; color: #65756d; font-size: 12px; font-weight: 600; }
-.filter-card select, .form-field input {
+.filter-card select, .filter-card input, .form-field input {
   width: 100%;
   min-height: 48px;
   padding: 10px 12px;
@@ -282,6 +282,12 @@ label.button { cursor: pointer; }
 .helper-text { margin: 0; }
 .record-list { display: grid; gap: 10px; align-content: start; }
 .record-card { display: grid; gap: 10px; }
+.record-actions { display: flex; gap: 8px; }
+.record-actions .button { flex: 1; min-height: 38px; padding: 0 12px; font-size: 12px; }
+.button--detail { border: 1px solid #2f6b52; background: #e6f1ea; color: #1f5a42; font-weight: 700; }
+.button--detail:hover { background: #d6e9de; }
+.button--edit { border: 1px solid #b9c9c0; background: #fff; color: #2f6b52; font-weight: 600; }
+.button--edit:hover { background: #f1f6f3; }
 .record-main { display: flex; width: 100%; min-height: 60px; align-items: flex-start; gap: 12px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
 .record-main .fruit-photo { width: 68px; min-width: 68px; min-height: 68px; height: 68px; }
 .record-main .fruit-photo > .fruit-placeholder { min-height: 68px; }
@@ -393,10 +399,10 @@ label.button { cursor: pointer; }
   .sidebar-nav button.sidebar-primary { margin: 4px 0 8px; background: #f3f7f4; color: #245a43; font-weight: 700; }
   .sidebar-nav button.sidebar-primary span { color: #245a43; font-size: 20px; }
   .sidebar-profile { display: flex; align-items: center; gap: 10px; margin-top: auto; padding: 14px 4px 0; border-top: 1px solid #ffffff1c; }
-  .sidebar-profile > span:nth-child(2) { display: grid; min-width: 0; gap: 3px; }
+  .sidebar-profile > span:nth-child(2) { display: grid; flex: 1; min-width: 0; gap: 3px; }
   .sidebar-profile strong { overflow: hidden; color: #f4f7f5; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-  .sidebar-profile small { color: #96aaa0; font-size: 10px; }
-  .sidebar-profile > button { width: 40px; height: 40px; margin-left: auto; border: 0; background: transparent; color: #d2ded7; font-size: 20px; }
+  .sidebar-profile small { display: block; overflow: hidden; color: #96aaa0; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+  .sidebar-profile > button { width: auto; height: 32px; margin-left: auto; padding: 0 10px; border: 1px solid #ffffff33; border-radius: 6px; background: transparent; color: #d2ded7; font-size: 12px; font-weight: 600; }
   .workspace { display: flex; min-height: 100vh; flex-direction: column; }
   .topbar { min-height: 68px; padding: 10px clamp(24px, 4vw, 60px); }
   .breadcrumbs { font-size: 13px; }
@@ -504,3 +510,55 @@ label.button { cursor: pointer; }
   .app-shell--auth .page-content { display: grid; justify-items: center; }
   .auth-card { width: min(100%, 500px); margin: 0; padding: 34px; }
 }
+
+/* Contraseña: mostrar/ocultar y requisitos en vivo */
+.password-field { position: relative; display: block; }
+.password-field input { padding-right: 84px; }
+.password-toggle {
+  position: absolute; top: 50%; right: 8px; transform: translateY(-50%);
+  min-height: 34px; padding: 0 10px; border: 0; border-radius: 6px;
+  background: transparent; color: #2f6b52; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.password-toggle:hover { background: #eaf2ed; }
+.password-rules { display: grid; gap: 2px; }
+.password-rule { display: block; color: #8a968f; }
+.password-rule--ok { color: #2f7d57; font-weight: 600; }
+
+/* Daño resaltado en el historial */
+.damage-badge {
+  justify-self: start; padding: 4px 10px; border-radius: 999px;
+  color: #fff; font-size: 14px; font-weight: 800; letter-spacing: .2px;
+}
+.damage-badge--sano { background: #2e9e6b; }
+.damage-badge--leve { background: #e0a800; color: #3a2b00; }
+.damage-badge--moderado { background: #f07a12; }
+.damage-badge--severo { background: #e0262d; }
+
+/* Nivel de daño como etiqueta suave junto al porcentaje */
+.record-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.level-pill { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.level-pill--sano { background: #e1f3e8; color: #1c6a45; }
+.level-pill--leve { background: #fbf0c8; color: #6f5200; }
+.level-pill--moderado { background: #fde4cb; color: #8f4304; }
+.level-pill--severo { background: #fbd9da; color: #9d1c22; }
+
+/* Selector de tejido del aguacate */
+.tissue-selector { margin-top: 10px; }
+.tissue-selector button { display: grid; gap: 2px; padding: 10px 12px; text-align: center; }
+.tissue-selector button small { font-size: 11px; font-weight: 500; opacity: .85; }
+
+/* Reemplazar una foto en particular */
+.photo-replace { margin-top: 8px; min-height: 38px; padding: 0 12px; font-size: 12px; }
+
+.help-wrap { position: relative; }
+.help-trigger { min-height: 32px; padding: 0 12px; border: 1px solid var(--line, #e3eae5); border-radius: 999px; background: #fff; color: #23664f; font-size: 12px; font-weight: 650; cursor: pointer; }
+.help-trigger:hover { background: #eef5f1; }
+.help-popover { position: absolute; z-index: 6; top: 42px; right: 0; display: grid; gap: 10px; width: min(320px, calc(100vw - 32px)); padding: 16px; border: 1px solid var(--line, #e3eae5); border-radius: 12px; background: #fff; box-shadow: 0 12px 32px #0b302826; }
+.help-popover strong { color: #17382f; font-size: 14px; }
+.help-popover ul { margin: 0; padding-left: 18px; color: #3d5a4f; font-size: 13px; line-height: 1.5; }
+.help-popover .button { text-align: center; text-decoration: none; }
+.help-popover small { color: #5f6f68; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+
+.install-trigger { min-height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: #23664f; color: #fff; font-size: 12px; font-weight: 650; cursor: pointer; }
+.install-trigger:hover { background: #1b4a3c; }
+.help-install { padding: 8px 10px; border-radius: 8px; background: #eef5f1; color: #28483b; }

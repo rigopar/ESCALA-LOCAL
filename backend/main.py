@@ -106,7 +106,7 @@ def analizar_con_yolo(img: np.ndarray) -> dict:
     gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if gris.mean() < 50:
         raise HTTPException(422, "La imagen está muy oscura. Tome la foto con mejor iluminación.")
-    if cv2.Laplacian(gris, cv2.CV_64F).var() < 30:
+    if _nitidez(gris) < UMBRAL_NITIDEZ:
         raise HTTPException(422, "La imagen está desenfocada. Mantenga el celular quieto al tomar la foto.")
 
     prediccion = cargar_modelo_yolo().predict(
@@ -186,6 +186,130 @@ def analizar_con_yolo(img: np.ndarray) -> dict:
     }
 
 
+def verificar_fruto_coincide(img: np.ndarray, fruto: str, numero_vista: int) -> None:
+    """Rechaza fotos que claramente son del otro fruto (RF-14).
+
+    Regla conservadora basada en el color: solo se rechaza con evidencia fuerte, para
+    no bloquear jitomates maduros o aguacates oscuros. El jitomate maduro es rojo vivo
+    y el aguacate es verde amarillento o casi negro; casi no se traslapan.
+    """
+    alto, ancho = img.shape[:2]
+    reduccion = min(400 / max(alto, ancho), 1)
+    pequena = cv2.resize(img, None, fx=reduccion, fy=reduccion) if reduccion < 1 else img
+    hsv = cv2.cvtColor(pequena, cv2.COLOR_BGR2HSV)
+    tono, sat, val = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
+
+    con_color = (sat >= 60) & (val >= 50)  # el fondo gris o blanco casi no tiene saturación
+    cantidad = int(con_color.sum())
+    if cantidad < 0.03 * con_color.size:
+        return  # no hay fruto visible; el análisis ya avisará
+
+    rojo_vivo = ((tono <= 14) | (tono >= 170)) & (sat >= 140) & (val >= 120)
+    verdoso = (tono >= 25) & (tono <= 90)
+    fraccion_roja = float((rojo_vivo & con_color).sum()) / cantidad
+    fraccion_verde = float((verdoso & con_color).sum()) / cantidad
+
+    donde = f" (vista {numero_vista})" if numero_vista else ""
+    if fruto == "aguacate" and fraccion_roja >= 0.40:
+        raise HTTPException(
+            422,
+            f"La fotografía{donde} parece un jitomate, pero seleccionaste aguacate. "
+            "Cambia el fruto seleccionado o toma otra fotografía.",
+        )
+    if fruto == "jitomate" and fraccion_verde >= 0.55 and fraccion_roja < 0.05:
+        raise HTTPException(
+            422,
+            f"La fotografía{donde} parece un aguacate, pero seleccionaste jitomate. "
+            "Cambia el fruto seleccionado o toma otra fotografía.",
+        )
+
+
+UMBRAL_NITIDEZ = 25.0
+
+
+def _nitidez(gris: np.ndarray) -> float:
+    """Varianza del laplaciano medida siempre a 320 px de lado mayor.
+
+    A 800 px, un jitomate brillante sobre un fondo liso puede dar valores muy bajos aunque la
+    foto esté enfocada (8.6 en una foto real), mientras que a 320 px da cerca de 50. Una foto
+    desenfocada (aunque sea poco) cae por debajo de 20 a esa escala, así que la medida sigue
+    distinguiendo lo movido de lo simplemente suave y no depende de la resolución de origen.
+    """
+    lado = max(gris.shape[:2])
+    if lado > 320:
+        factor = 320 / lado
+        gris = cv2.resize(gris, None, fx=factor, fy=factor, interpolation=cv2.INTER_AREA)
+    return float(cv2.Laplacian(gris, cv2.CV_64F).var())
+
+
+def _contorno_dudoso(contorno: np.ndarray, forma: tuple[int, ...]) -> bool:
+    """El contorno por saturación no es confiable si toca el borde de la foto o es muy irregular."""
+    alto, ancho = forma[:2]
+    x, y, w, h = cv2.boundingRect(contorno)
+    if x <= 1 or y <= 1 or x + w >= ancho - 1 or y + h >= alto - 1:
+        return True
+    casco = cv2.contourArea(cv2.convexHull(contorno))
+    return casco > 0 and cv2.contourArea(contorno) / casco < 0.85
+
+
+def _contorno_por_fondo(img: np.ndarray) -> np.ndarray | None:
+    """Segmenta el fruto por su diferencia con el color del fondo.
+
+    Sirve para frutos oscuros o poco saturados (un aguacate Hass casi negro sobre un fondo
+    claro), donde la saturación falla. Ignora los objetos que tocan el borde de la foto,
+    porque el fruto debe verse completo dentro del encuadre (RF-14).
+    """
+    alto, ancho = img.shape[:2]
+    lab = cv2.cvtColor(cv2.GaussianBlur(img, (5, 5), 0), cv2.COLOR_BGR2LAB).astype(np.float32)
+    grosor = max(4, int(min(alto, ancho) * 0.04))
+    borde = np.concatenate([
+        lab[:grosor].reshape(-1, 3), lab[-grosor:].reshape(-1, 3),
+        lab[:, :grosor].reshape(-1, 3), lab[:, -grosor:].reshape(-1, 3),
+    ])
+    distancia = np.sqrt(((lab - np.median(borde, axis=0)) ** 2).sum(axis=2))
+    escala = np.clip(distancia * 4, 0, 255).astype(np.uint8)
+    umbral, _ = cv2.threshold(escala, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    tam = max(3, min(15, int(min(alto, ancho) * 0.02) | 1))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (tam, tam))
+    # Se sube el umbral hasta que aparezca un objeto completo (sin tocar el borde y compacto):
+    # el umbral más bajo que lo logra conserva el contorno más fiel del fruto, y los fondos con
+    # viñeteo o sombras suaves dejan de pegarse al fruto.
+    for corte in range(max(int(umbral), 60), 250, 10):
+        mascara = (escala > corte).astype(np.uint8) * 255
+        mascara = cv2.morphologyEx(mascara, cv2.MORPH_CLOSE, kernel)
+        mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, kernel)
+        cantidad, etiquetas, estadisticas, _ = cv2.connectedComponentsWithStats(mascara)
+        mejor, area_mejor = None, 0
+        for i in range(1, cantidad):
+            x, y, w, h, area = estadisticas[i]
+            if x <= 1 or y <= 1 or x + w >= ancho - 1 or y + h >= alto - 1:
+                continue
+            if area > area_mejor and area >= 0.05 * alto * ancho:
+                mejor, area_mejor = i, int(area)
+        if mejor is None:
+            continue
+        contornos, _ = cv2.findContours((etiquetas == mejor).astype(np.uint8) * 255, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not contornos:
+            continue
+        contorno = max(contornos, key=cv2.contourArea)
+        casco = cv2.contourArea(cv2.convexHull(contorno))
+        if casco > 0 and cv2.contourArea(contorno) / casco >= 0.95:
+            return _quitar_salientes(contorno, alto, ancho)
+    return None
+
+
+def _quitar_salientes(contorno: np.ndarray, alto: int, ancho: int) -> np.ndarray:
+    """Elimina tiras delgadas pegadas al fruto (halos del fondo) sin tocar su forma general."""
+    objeto = np.zeros((alto, ancho), np.uint8)
+    cv2.drawContours(objeto, [contorno], -1, 255, cv2.FILLED)
+    lado = max(5, int(min(alto, ancho) * 0.08) | 1)
+    abierto = cv2.morphologyEx(objeto, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (lado, lado)))
+    if cv2.countNonZero(abierto) < 0.8 * cv2.countNonZero(objeto):
+        return contorno  # el recorte quitaría demasiado: se conserva el contorno original
+    contornos, _ = cv2.findContours(abierto, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    return max(contornos, key=cv2.contourArea) if contornos else contorno
+
+
 def analizar_imagen(img: np.ndarray) -> dict:
     # Reducir imágenes grandes para que el análisis sea rápido (RNF-02)
     alto, ancho = img.shape[:2]
@@ -198,7 +322,7 @@ def analizar_imagen(img: np.ndarray) -> dict:
     # Validación de calidad (RF-14)
     if gris.mean() < 50:
         raise HTTPException(422, "La imagen está muy oscura. Tome la foto con mejor iluminación.")
-    if cv2.Laplacian(gris, cv2.CV_64F).var() < 30:
+    if _nitidez(gris) < UMBRAL_NITIDEZ:
         raise HTTPException(422, "La imagen está desenfocada. Mantenga el celular quieto al tomar la foto.")
 
     # Segmentar por cromaticidad: la luminancia por sí sola confunde sombras
@@ -221,11 +345,15 @@ def analizar_imagen(img: np.ndarray) -> dict:
     mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, kernel)
 
     contornos, _ = cv2.findContours(mascara, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if not contornos:
-        raise HTTPException(422, "No se detectó ningún fruto en la imagen.")
 
     # Se toma el objeto más grande como el fruto
-    contorno = max(contornos, key=cv2.contourArea)
+    contorno = max(contornos, key=cv2.contourArea) if contornos else None
+    if contorno is None or _contorno_dudoso(contorno, gris.shape):
+        alterno = _contorno_por_fondo(img)
+        if alterno is not None:
+            contorno = alterno
+    if contorno is None:
+        raise HTTPException(422, "No se detectó ningún fruto en la imagen.")
     mascara_fruto = np.zeros_like(gris)
     cv2.drawContours(mascara_fruto, [contorno], -1, 255, cv2.FILLED)
 
@@ -429,9 +557,21 @@ async def analizar(
             "ESCALA_ANALYZER debe ser 'opencv' o 'yolo-seg'.",
         )
 
-    vistas = await run_in_threadpool(
-        lambda: [funcion_analisis(img) for img in imagenes_decodificadas]
-    )
+    def analizar_vistas() -> list[dict]:
+        resultados = []
+        for numero, imagen in enumerate(imagenes_decodificadas, start=1):
+            try:
+                resultados.append(funcion_analisis(imagen))
+            except HTTPException as error:
+                # Con dos fotos hay que decir cuál falló para que el usuario sepa cuál cambiar
+                if len(imagenes_decodificadas) > 1 and error.status_code == 422:
+                    raise HTTPException(422, f"Vista {numero}: {error.detail}") from error
+                raise
+        return resultados
+
+    vistas = await run_in_threadpool(analizar_vistas)
+    for numero, imagen in enumerate(imagenes_decodificadas, start=1):
+        verificar_fruto_coincide(imagen, fruto, numero if len(imagenes_decodificadas) > 1 else 0)
     if calibraciones is not None:
         for vista, calibracion in zip(vistas, calibraciones):
             cm = calibracion["cm"]

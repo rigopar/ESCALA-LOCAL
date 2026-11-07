@@ -1,7 +1,8 @@
 """Validación de entradas de POST /api/analizar (RF-06, RF-14, RNF-05)."""
+import cv2
 import numpy as np
 
-from tests.conftest import a_bytes, archivo, enviar, foto_fruto
+from tests.conftest import COLOR_AGUACATE, a_bytes, archivo, enviar, foto_fruto
 
 
 def test_salud(client):
@@ -126,7 +127,7 @@ def test_imagen_sin_fruto(client):
 
 # ---------- calibración ----------
 def _una_pulpa(client, **datos):
-    return enviar(client, "aguacate", [archivo(foto_fruto(manchas=1))], tipo_tejido="pulpa", **datos)
+    return enviar(client, "aguacate", [archivo(foto_fruto(manchas=1, color=COLOR_AGUACATE))], tipo_tejido="pulpa", **datos)
 
 
 def test_calibracion_incompleta(client):
@@ -157,3 +158,13 @@ def test_calibraciones_json_incompleta(client):
 def test_no_se_permiten_los_dos_tipos_de_calibracion(client):
     r = _una_pulpa(client, calibraciones_json='[{"cm": 5, "px": 100}]', calibracion_cm="5", calibracion_px="100")
     assert r.status_code == 400
+
+
+def test_error_de_calidad_indica_la_vista_que_fallo(client):
+    """Con dos fotos, el mensaje debe decir cuál es la borrosa."""
+    nitida = foto_fruto(semilla=1)
+    borrosa = cv2.GaussianBlur(foto_fruto(semilla=2), (101, 101), 0)
+    r = enviar(client, "jitomate", [archivo(nitida), archivo(borrosa)])
+    assert r.status_code == 422
+    assert r.json()["detail"].startswith("Vista 2:")
+    assert "desenfocada" in r.json()["detail"]

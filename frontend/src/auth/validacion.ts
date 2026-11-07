@@ -5,14 +5,24 @@ const PATRON_CORREO = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 export const MIN_CONTRASENA = 8
 const MAX_BYTES_CONTRASENA = 72
 
-export const TEXTO_REQUISITOS_CONTRASENA = 'Al menos 8 caracteres, una letra y un número.'
+export const TEXTO_REQUISITOS_CONTRASENA = 'Al menos 8 caracteres, con mayúscula, minúscula y número.'
 
-// Para la línea "✓ Al menos 8 caracteres, una letra y un número." debajo del campo
+// Lista de requisitos que se marca en vivo debajo del campo de contraseña
 export function requisitosContrasena(contrasena: string) {
   const largo = contrasena.length >= MIN_CONTRASENA
-  const letra = /\p{L}/u.test(contrasena)
+  const mayuscula = /\p{Lu}/u.test(contrasena)
+  const minuscula = /\p{Ll}/u.test(contrasena)
   const numero = /\d/.test(contrasena)
-  return { largo, letra, numero, cumple: largo && letra && numero }
+  return {
+    largo, mayuscula, minuscula, numero,
+    cumple: largo && mayuscula && minuscula && numero,
+    lista: [
+      { texto: 'Al menos 8 caracteres', ok: largo },
+      { texto: 'Una letra mayúscula', ok: mayuscula },
+      { texto: 'Una letra minúscula', ok: minuscula },
+      { texto: 'Un número', ok: numero },
+    ],
+  }
 }
 
 export type CamposRegistro = {

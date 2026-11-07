@@ -61,8 +61,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const registrar = useCallback(async (datos: api.DatosRegistro) => {
     const correo = datos.correo.trim()
-    await api.registrar({ ...datos, nombre: datos.nombre.trim(), correo })
-    return iniciarSesion(correo, datos.contrasena)
+    const creado = await api.registrar({ ...datos, nombre: datos.nombre.trim(), correo })
+    // Con la verificación activa la cuenta queda pendiente: no hay sesión hasta abrir el enlace del correo
+    return creado.verificado ? iniciarSesion(correo, datos.contrasena) : creado
   }, [iniciarSesion])
 
   const token = sesion?.token ?? null

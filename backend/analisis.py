@@ -24,6 +24,7 @@ from models import Analisis, AnalisisDetalle, AnalisisVista, Usuario
 from seguridad import get_usuario_actual
 from storage import (
     crear_url_firmada,
+    crear_urls_firmadas,
     eliminar_objetos,
     obtener_objeto_opcional,
     subir_objeto,
@@ -406,7 +407,13 @@ def _decodificar_calibracion(contenido: bytes) -> float | None:
     return valor
 
 
-async def _serializar(registro: Analisis, usuario_id: int, *, incluir_imagenes: bool = True) -> dict:
+async def _serializar(
+    registro: Analisis,
+    usuario_id: int,
+    *,
+    incluir_imagenes: bool = True,
+    miniatura: str | None = None,
+) -> dict:
     detalle = registro.detalle
     vistas = []
     if incluir_imagenes:
@@ -498,7 +505,8 @@ async def _serializar(registro: Analisis, usuario_id: int, *, incluir_imagenes: 
         "tipoTejido": detalle.tipo_tejido if detalle else None,
         "fecha": registro.fecha.isoformat(),
         "fechaMs": int(fecha.timestamp() * 1000),
-        "imagen": vistas[0]["imagen"] if vistas else None,
+        # En la lista no se cargan las vistas: solo llega el enlace de la primera foto, para la miniatura
+        "imagen": vistas[0]["imagen"] if vistas else miniatura,
         "imagenResaltada": vistas[0]["imagen_resaltada"] if vistas else None,
         "fotos": [vista["imagen"] for vista in vistas],
         "metodo": detalle.metodo if detalle else None,
@@ -631,9 +639,23 @@ async def listar_analisis(
         .limit(por_pagina)
         .options(selectinload(Analisis.detalle), selectinload(Analisis.vistas))
     ).all()
+    # Un solo lote de enlaces para toda la página; si Storage falla, la lista sale sin miniaturas
+    primeras = {}
+    for registro in registros:
+        vistas = sorted(registro.vistas, key=lambda item: item.orden)
+        if vistas and vistas[0].original_path:
+            primeras[registro.id] = vistas[0].original_path
+    try:
+        enlaces = await run_in_threadpool(crear_urls_firmadas, list(primeras.values()), 3600)
+    except HTTPException:
+        log.warning("No se pudieron crear los enlaces de las miniaturas del historial.")
+        enlaces = {}
     return {
         "elementos": [
-            await _serializar(registro, usuario.id, incluir_imagenes=False)
+            await _serializar(
+                registro, usuario.id, incluir_imagenes=False,
+                miniatura=enlaces.get(primeras.get(registro.id, "")),
+            )
             for registro in registros
         ],
         "total": total,

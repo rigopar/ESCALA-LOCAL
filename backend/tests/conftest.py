@@ -20,17 +20,22 @@ def _fondo(alto: int, ancho: int, semilla: int) -> np.ndarray:
     return np.clip(base.astype(np.int16) + ruido, 0, 255).astype(np.uint8)
 
 
+COLOR_JITOMATE = (40, 40, 200)  # BGR: rojo saturado
+COLOR_AGUACATE = (60, 110, 70)  # BGR: verde oscuro
+
+
 def foto_fruto(
-    *, ancho: int = 640, alto: int = 800, manchas: int = 0, semilla: int = 1
+    *, ancho: int = 640, alto: int = 800, manchas: int = 0, semilla: int = 1,
+    color: tuple[int, int, int] = COLOR_JITOMATE,
 ) -> np.ndarray:
-    """Elipse roja sobre fondo claro; cada mancha es una zona oscura y parda."""
+    """Elipse de color sobre fondo claro (roja por defecto); cada mancha es una zona oscura y parda."""
     img = _fondo(alto, ancho, semilla)
     centro = (ancho // 2, alto // 2)
     ejes = (ancho // 3, alto // 3)
     rng = np.random.default_rng(semilla + 100)
     textura = rng.integers(-8, 9, (alto, ancho, 1), dtype=np.int16)
     fruto = np.zeros_like(img)
-    fruto[:] = (40, 40, 200)  # BGR: rojo saturado
+    fruto[:] = color
     fruto = np.clip(fruto.astype(np.int16) + textura, 0, 255).astype(np.uint8)
     mascara = np.zeros((alto, ancho), np.uint8)
     cv2.ellipse(mascara, centro, ejes, 0, 0, 360, 255, -1)

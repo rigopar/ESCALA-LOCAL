@@ -11,16 +11,16 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from correo import enviar_correo
+from correo import enviar_correo, smtp_configurado
 from database import get_db
 from models import TokenRecuperacion, Usuario
 from schemas import (
     Error, LoginEntrada, Mensaje, RecuperarEntrada, RegistroEntrada, RestablecerEntrada,
-    TokenSalida, UsuarioPublico,
+    TokenSalida, UsuarioPublico, VerificarEntrada,
 )
 from seguridad import (
-    HASH_FICTICIO, cifrar_contrasena, crear_token, get_usuario_actual,
-    minutos_expiracion, verificar_contrasena,
+    HASH_FICTICIO, cifrar_contrasena, crear_token, crear_token_verificacion, get_usuario_actual,
+    HORAS_VERIFICACION, leer_token_verificacion, minutos_expiracion, verificar_contrasena,
 )
 
 MAX_INTENTOS = 5           # intentos fallidos consecutivos antes del bloqueo (RNF-12)
@@ -30,6 +30,33 @@ router = APIRouter(prefix="/api/auth", tags=["Autenticación"])
 
 CORREO_REPETIDO = "Ya existe una cuenta con ese correo."
 CREDENCIALES_INCORRECTAS = "Correo o contraseña incorrectos."
+CORREO_SIN_VERIFICAR = "Verifica tu correo para entrar. Revisa tu bandeja o solicita otro enlace."
+RESPUESTA_REENVIAR = "Si hay una cuenta pendiente de verificar con ese correo, te enviamos un nuevo enlace."
+ENLACE_VERIFICACION_INVALIDO = "El enlace de verificación no es válido o ya venció. Solicita uno nuevo."
+
+
+def _correo_verificacion(usuario: Usuario, enlace: str) -> tuple[str, str, str]:
+    asunto = "Confirma tu correo en Escala"
+    texto = (
+        f"Hola, {usuario.nombre}.\n\n"
+        "Para terminar de crear tu cuenta de Escala, confirma que este correo es tuyo.\n"
+        f"Abre este enlace (vence en {HORAS_VERIFICACION} horas):\n\n"
+        f"{enlace}\n\n"
+        "Si no creaste esta cuenta, ignora este correo: no se activará."
+    )
+    html = (
+        f"<p>Hola, {html_lib.escape(usuario.nombre)}.</p>"
+        "<p>Para terminar de crear tu cuenta de Escala, confirma que este correo es tuyo.</p>"
+        f'<p><a href="{html_lib.escape(enlace)}">Confirmar mi correo</a></p>'
+        f"<p>El enlace vence en {HORAS_VERIFICACION} horas.</p>"
+        "<p>Si no creaste esta cuenta, ignora este correo: no se activará.</p>"
+    )
+    return asunto, texto, html
+
+
+def _enviar_verificacion(tareas: BackgroundTasks, usuario: Usuario) -> None:
+    enlace = f"{_url_frontend()}/?verificar={crear_token_verificacion(usuario)}"
+    tareas.add_task(enviar_correo, usuario.correo, *_correo_verificacion(usuario, enlace))
 
 
 def _url_frontend() -> str:
@@ -79,8 +106,8 @@ def _bloqueado(minutos: int) -> HTTPException:
                422: {"model": Error, "description": "Datos inválidos"}},
 )
 def registro(datos: RegistroEntrada, tareas: BackgroundTasks, db: Session = Depends(get_db)):
-    """Crea una cuenta con rol `usuario`. La contraseña se guarda cifrada con bcrypt
-    y se envía un correo de bienvenida."""
+    """Crea una cuenta con rol `usuario`. La contraseña se guarda cifrada con bcrypt.
+    La cuenta queda pendiente hasta que la persona abra el enlace que se le envía por correo."""
     if _buscar_por_correo(db, datos.correo) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, CORREO_REPETIDO)
 
@@ -89,6 +116,10 @@ def registro(datos: RegistroEntrada, tareas: BackgroundTasks, db: Session = Depe
         correo=datos.correo,
         contrasena_hash=cifrar_contrasena(datos.contrasena),
     )
+    # Sin servidor de correo no hay forma de verificar: se confirma sola para no dejar a nadie fuera
+    verificacion_activa = smtp_configurado()
+    if not verificacion_activa:
+        usuario.correo_verificado_en = datetime.now(timezone.utc)
     db.add(usuario)
     try:
         db.commit()
@@ -97,7 +128,10 @@ def registro(datos: RegistroEntrada, tareas: BackgroundTasks, db: Session = Depe
         raise HTTPException(status.HTTP_409_CONFLICT, CORREO_REPETIDO)
     db.refresh(usuario)
     # Se envía después de responder: el registro no espera al servidor de correo
-    tareas.add_task(enviar_correo, usuario.correo, *_correo_bienvenida(usuario))
+    if verificacion_activa:
+        _enviar_verificacion(tareas, usuario)
+    else:
+        tareas.add_task(enviar_correo, usuario.correo, *_correo_bienvenida(usuario))
     return usuario
 
 
@@ -142,6 +176,10 @@ def login(datos: LoginEntrada, db: Session = Depends(get_db)):
     if not usuario.activo:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "La cuenta está desactivada.")
 
+    # Se avisa solo después de acertar la contraseña, para no revelar qué correos existen
+    if not usuario.verificado:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, CORREO_SIN_VERIFICAR)
+
     if usuario.intentos_fallidos or usuario.bloqueado_hasta:
         usuario.intentos_fallidos = 0
         usuario.bloqueado_hasta = None
@@ -163,6 +201,40 @@ def login(datos: LoginEntrada, db: Session = Depends(get_db)):
 def yo(usuario: Usuario = Depends(get_usuario_actual)):
     """Ruta protegida: requiere el token en el botón **Authorize**."""
     return usuario
+
+
+@router.post(
+    "/verificar",
+    response_model=Mensaje,
+    summary="Confirmar el correo con el enlace recibido",
+    responses={400: {"model": Error, "description": "Enlace inválido o vencido"}},
+)
+def verificar(datos: VerificarEntrada, tareas: BackgroundTasks, db: Session = Depends(get_db)):
+    """Marca el correo como verificado. Repetir el enlace no hace daño."""
+    leido = leer_token_verificacion(datos.token)
+    usuario = db.get(Usuario, leido[0]) if leido else None
+    if usuario is None or not usuario.activo or usuario.correo != leido[1]:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, ENLACE_VERIFICACION_INVALIDO)
+    if not usuario.verificado:
+        usuario.correo_verificado_en = datetime.now(timezone.utc)
+        db.commit()
+        tareas.add_task(enviar_correo, usuario.correo, *_correo_bienvenida(usuario))
+    return Mensaje(detail="Tu correo quedó verificado. Ya puedes iniciar sesión.")
+
+
+@router.post(
+    "/reenviar-verificacion",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=Mensaje,
+    summary="Pedir otro enlace de verificación",
+    responses={422: {"model": Error, "description": "Correo inválido"}},
+)
+def reenviar_verificacion(datos: RecuperarEntrada, tareas: BackgroundTasks, db: Session = Depends(get_db)):
+    """Responde igual exista o no la cuenta, para no revelar qué correos están registrados."""
+    usuario = _buscar_por_correo(db, datos.correo)
+    if usuario is not None and usuario.activo and not usuario.verificado and smtp_configurado():
+        _enviar_verificacion(tareas, usuario)
+    return Mensaje(detail=RESPUESTA_REENVIAR)
 
 
 # --- Recuperación de contraseña (RF-03) ---------------------------------------
@@ -270,6 +342,8 @@ def restablecer(datos: RestablecerEntrada, db: Session = Depends(get_db)):
 
     usuario.contrasena_hash = cifrar_contrasena(datos.contrasena)
     usuario.contrasena_actualizada = ahora
+    if usuario.correo_verificado_en is None:   # abrir el enlace del correo también prueba que es suyo
+        usuario.correo_verificado_en = ahora
     usuario.intentos_fallidos = 0
     usuario.bloqueado_hasta = None
     db.execute(

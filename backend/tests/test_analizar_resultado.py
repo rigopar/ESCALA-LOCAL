@@ -8,7 +8,7 @@ import numpy as np
 
 from analisis import _validar_resultado
 from clasificacion import clasificar_grado, clasificar_nivel
-from tests.conftest import a_bytes, archivo, enviar, foto_fruto
+from tests.conftest import COLOR_AGUACATE, COLOR_JITOMATE, a_bytes, archivo, enviar, foto_fruto
 
 
 def _png(data_url: str) -> np.ndarray:
@@ -150,7 +150,7 @@ def test_mas_manchas_dan_mayor_porcentaje(client):
 
 
 def test_aguacate_pulpa_con_una_foto(client):
-    r = enviar(client, "aguacate", [archivo(foto_fruto(manchas=2))], tipo_tejido="pulpa")
+    r = enviar(client, "aguacate", [archivo(foto_fruto(manchas=2, color=COLOR_AGUACATE))], tipo_tejido="pulpa")
     assert r.status_code == 200, r.text
     cuerpo = r.json()
     assert cuerpo["tipo_tejido"] == "pulpa"
@@ -159,14 +159,14 @@ def test_aguacate_pulpa_con_una_foto(client):
 
 
 def test_aguacate_cascara_con_dos_fotos(client):
-    fotos = [archivo(foto_fruto(manchas=1, semilla=1)), archivo(foto_fruto(manchas=2, semilla=2))]
+    fotos = [archivo(foto_fruto(manchas=1, semilla=1, color=COLOR_AGUACATE)), archivo(foto_fruto(manchas=2, semilla=2, color=COLOR_AGUACATE))]
     r = enviar(client, "aguacate", fotos, tipo_tejido="cascara")
     assert r.status_code == 200, r.text
     assert len(r.json()["vistas"]) == 2
 
 
 def test_aguacate_usa_su_propia_escala(client):
-    cuerpo = enviar(client, "aguacate", [archivo(foto_fruto(manchas=2))], tipo_tejido="pulpa").json()
+    cuerpo = enviar(client, "aguacate", [archivo(foto_fruto(manchas=2, color=COLOR_AGUACATE))], tipo_tejido="pulpa").json()
     assert cuerpo["grado"] == clasificar_grado(cuerpo["porcentaje"], "aguacate")
     assert cuerpo["grado"] <= 4
 
@@ -216,9 +216,43 @@ def test_formatos_png_y_webp_aceptados(client):
 
 def test_imagen_grande_se_analiza_a_tiempo(client):
     """RNF-02: el análisis de una imagen debe responder en 10 segundos o menos."""
-    grande = foto_fruto(ancho=3000, alto=4000, manchas=3)
+    grande = foto_fruto(ancho=3000, alto=4000, manchas=3, color=COLOR_AGUACATE)
     inicio = time.perf_counter()
     r = enviar(client, "aguacate", [archivo(grande)], tipo_tejido="pulpa")
     duracion = time.perf_counter() - inicio
     assert r.status_code == 200, r.text
     assert duracion <= 10, f"tardó {duracion:.1f} s"
+
+
+# --- El fruto de la foto debe coincidir con el elegido ---
+
+def test_foto_de_jitomate_con_aguacate_seleccionado_se_rechaza(client):
+    r = enviar(client, "aguacate", [archivo(foto_fruto(manchas=1, color=COLOR_JITOMATE))], tipo_tejido="pulpa")
+    assert r.status_code == 422
+    assert "parece un jitomate" in r.json()["detail"]
+
+
+def test_foto_de_aguacate_con_jitomate_seleccionado_se_rechaza(client):
+    fotos = [archivo(foto_fruto(manchas=1, semilla=s, color=COLOR_AGUACATE)) for s in (1, 2)]
+    r = enviar(client, "jitomate", fotos)
+    assert r.status_code == 422
+    assert "parece un aguacate" in r.json()["detail"]
+
+
+def test_foto_que_coincide_con_el_fruto_se_acepta(client):
+    fotos = [archivo(foto_fruto(manchas=1, semilla=s, color=COLOR_JITOMATE)) for s in (1, 2)]
+    assert enviar(client, "jitomate", fotos).status_code == 200
+    r = enviar(client, "aguacate", [archivo(foto_fruto(manchas=1, color=COLOR_AGUACATE))], tipo_tejido="pulpa")
+    assert r.status_code == 200, r.text
+
+
+def test_fruto_oscuro_sobre_fondo_claro_se_segmenta_completo(client):
+    """Un aguacate casi negro (poca saturación) debe medirse completo, no solo una parte."""
+    img = foto_fruto(color=(40, 42, 41))
+    # Objeto oscuro pegado al borde superior, como el desorden del fondo de una foto real
+    cv2.rectangle(img, (0, 0), (img.shape[1], 90), (50, 50, 50), -1)
+    r = enviar(client, "aguacate", [archivo(img)], tipo_tejido="pulpa")
+    assert r.status_code == 200, r.text
+    esperada = 3.1416 * (640 // 3) * (800 // 3)
+    area = r.json()["area_total_px"]
+    assert 0.85 * esperada <= area <= 1.15 * esperada, (area, esperada)

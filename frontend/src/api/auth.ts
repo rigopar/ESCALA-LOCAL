@@ -10,6 +10,8 @@ export type Usuario = {
   rol: Rol
   activo: boolean
   fecha_registro: string
+  // Si ya confirmó su correo con el enlace que se le envió
+  verificado: boolean
 }
 
 export type RespuestaLogin = {
@@ -45,4 +47,14 @@ export function solicitarRecuperacion(correo: string) {
 // 200 contraseña cambiada · 400 enlace inválido, usado o vencido · 422 contraseña inválida
 export function restablecerContrasena(token: string, contrasena: string) {
   return peticion<{ detail: string }>('/api/auth/restablecer', { metodo: 'POST', cuerpo: { token, contrasena } })
+}
+
+// 200 correo verificado · 400 enlace inválido o vencido
+export function verificarCorreo(token: string) {
+  return peticion<{ detail: string }>('/api/auth/verificar', { metodo: 'POST', cuerpo: { token } })
+}
+
+// 202 siempre (exista o no la cuenta) · 422 correo inválido
+export function reenviarVerificacion(correo: string) {
+  return peticion<{ detail: string }>('/api/auth/reenviar-verificacion', { metodo: 'POST', cuerpo: { correo } })
 }

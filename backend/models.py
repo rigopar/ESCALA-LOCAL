@@ -13,7 +13,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     Boolean, CheckConstraint, DateTime, ForeignKey, Identity, Index,
-    Integer, Numeric, SmallInteger, String, Text, UniqueConstraint, func,
+    Integer, JSON, Numeric, SmallInteger, String, Text, UniqueConstraint, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -49,6 +49,12 @@ class Usuario(Base):
     bloqueado_hasta: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Al restablecer la contraseña, los tokens JWT emitidos antes dejan de valer (RF-03)
     contrasena_actualizada: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Se llena cuando la persona confirma que el correo es suyo (enlace del correo de verificación)
+    correo_verificado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def verificado(self) -> bool:
+        return self.correo_verificado_en is not None
 
     analisis: Mapped[list["Analisis"]] = relationship(
         back_populates="usuario", cascade="all, delete-orphan", passive_deletes=True
@@ -130,7 +136,7 @@ class AnalisisDetalle(Base):
     calibracion_px: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     metodo: Mapped[str] = mapped_column(String(20))
     posible_duplicado: Mapped[bool] = mapped_column(Boolean, server_default="false")
-    vistas_contadas: Mapped[list[int]] = mapped_column(JSONB)
+    vistas_contadas: Mapped[list[int]] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     analisis: Mapped["Analisis"] = relationship(back_populates="detalle")
 
 

@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent, type ReactNode } from 'react'
-import { restablecerContrasena, solicitarRecuperacion } from './api/auth'
+import { reenviarVerificacion, restablecerContrasena, solicitarRecuperacion, verificarCorreo } from './api/auth'
 import { ErrorApi } from './api/cliente'
 import { useAuth } from './auth/contexto'
 import {
-  requisitosContrasena, TEXTO_REQUISITOS_CONTRASENA, validarCorreo, validarLogin, validarNuevaContrasena,
+  requisitosContrasena, validarCorreo, validarLogin, validarNuevaContrasena,
   validarRegistro,
   type ErroresFormulario,
 } from './auth/validacion'
 import './App.css'
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
-const APP_NOW = Date.now()
 
 type Fruto = 'jitomate' | 'aguacate'
 type Tejido = 'exterior' | 'cascara' | 'pulpa'
@@ -36,6 +35,7 @@ type Vista =
   | 'inicio-sesion'
   | 'registro'
   | 'recuperar-acceso'
+  | 'verifica-correo'
   | 'revisa-correo'
   | 'nueva-contrasena'
   | 'editor'
@@ -102,6 +102,27 @@ type Registro = {
   resultadoCompleto?: Resultado
 }
 
+// El navegador avisa que la app se puede instalar con este evento (Chrome, Edge y Android)
+type EventoInstalar = Event & { prompt: () => Promise<void>, userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }
+
+const esIphone = /iphone|ipad|ipod/i.test(navigator.userAgent)
+const yaInstalada = () => window.matchMedia('(display-mode: standalone)').matches
+  || (navigator as Navigator & { standalone?: boolean }).standalone === true
+
+const CORREO_SOPORTE = 'escala.itt.soporte@gmail.com'
+
+function enlaceReporte(nombre: string, correo: string, pantalla: string, error: string) {
+  const cuerpo = [
+    'Describe aquí lo que pasó:', '', '', '--- Datos para el equipo (no los borres) ---',
+    `Usuario: ${nombre} (${correo})`,
+    `Fecha: ${new Date().toLocaleString('es-MX')}`,
+    `Pantalla: ${pantalla}`,
+    error ? `Mensaje mostrado: ${error}` : '',
+  ].filter((linea, i) => linea !== '' || i < 3).join('\n')
+  return `mailto:${CORREO_SOPORTE}?subject=${encodeURIComponent('Problema en Escala')}&body=${encodeURIComponent(cuerpo)}`
+}
+
+const REGISTROS_POR_PAGINA = 10
 const SIN_REGISTROS: Registro[] = []
 const DB_NAME = 'escala-analisis'
 const STORE_NAME = 'historial'
@@ -277,12 +298,17 @@ const NIVEL_TEXTO: Record<Nivel, string> = {
   severo: 'Severo',
 }
 
-const VISTAS_ACCESO: Vista[] = ['inicio-sesion', 'registro', 'recuperar-acceso', 'revisa-correo', 'nueva-contrasena']
+const VISTAS_ACCESO: Vista[] = ['inicio-sesion', 'registro', 'recuperar-acceso', 'verifica-correo', 'revisa-correo', 'nueva-contrasena']
 
 // El enlace del correo de recuperación abre la app con ?restablecer=<token>
 const TOKEN_RESTABLECER = new URLSearchParams(window.location.search).get('restablecer')
 // Se quita de la barra de direcciones para que no quede en el historial del navegador
 if (TOKEN_RESTABLECER) window.history.replaceState(null, '', window.location.pathname)
+
+// El enlace del correo de verificación abre la app con ?verificar=<token>
+const TOKEN_VERIFICAR = new URLSearchParams(window.location.search).get('verificar')
+if (TOKEN_VERIFICAR) window.history.replaceState(null, '', window.location.pathname)
+const TEXTO_SIN_VERIFICAR = 'Verifica tu correo'
 
 function iniciales(nombre: string) {
   return nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((parte) => parte[0].toUpperCase()).join('')
@@ -292,25 +318,59 @@ function mensajeDeError(error: unknown) {
   return error instanceof ErrorApi ? error.message : 'Ocurrió un error inesperado. Inténtalo de nuevo.'
 }
 
+// Los navegadores de escritorio no abren HEIF/HEIC (formato de iPhone y de muchas cámaras),
+// así que se convierte a JPG en el navegador antes de mostrarla y enviarla.
+const FORMATOS_ACEPTADOS = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif'
+
+function esHeif(archivo: File) {
+  return /\.(heic|heif)$/i.test(archivo.name)
+    || ['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence'].includes(archivo.type)
+}
+
+async function convertirHeifAJpg(archivo: File): Promise<File> {
+  const { heicTo } = await import('heic-to')
+  const jpg = await heicTo({ blob: archivo, type: 'image/jpeg', quality: 0.9 })
+  return new File([jpg], `${archivo.name.replace(/\.(heic|heif)$/i, '')}.jpg`, { type: 'image/jpeg' })
+}
+
 // Vercel limita el cuerpo de una petición a 4.5 MB, y una foto de celular suele
 // pesar más. La API reduce la imagen a 800 px, así que enviar una copia de 1600 px
 // en JPEG no cambia el resultado y evita el error 413.
-const LIMITE_ENVIO = 3.5 * 1024 * 1024
+// Se aplica a cada foto: el aguacate de cáscara y el jitomate envían dos, y Vercel rechaza
+// la petición completa si pasa de 4.5 MB.
+const LIMITE_ENVIO = 1 * 1024 * 1024
 
-async function prepararParaEnvio(archivo: File): Promise<Blob> {
-  if (archivo.size <= LIMITE_ENVIO) return archivo
+// La API rechaza fotos de 20 megapíxeles o más (una foto de iPhone de 48 MP, por ejemplo).
+const LIMITE_MEGAPIXELES = 12
+
+// Devuelve la foto lista para enviar y cuánto se redujo (1 = sin cambios), para ajustar
+// los píxeles de la calibración, que el usuario mide sobre la foto original.
+async function prepararParaEnvio(archivo: File): Promise<{ blob: Blob; factor: number }> {
   try {
     const imagen = await createImageBitmap(archivo)
+    const demasiadoGrande = imagen.width * imagen.height > LIMITE_MEGAPIXELES * 1_000_000
+    if (archivo.size <= LIMITE_ENVIO && !demasiadoGrande) {
+      imagen.close()
+      return { blob: archivo, factor: 1 }
+    }
     const escala = Math.min(1, 1600 / Math.max(imagen.width, imagen.height))
     const lienzo = document.createElement('canvas')
     lienzo.width = Math.round(imagen.width * escala)
     lienzo.height = Math.round(imagen.height * escala)
     lienzo.getContext('2d')?.drawImage(imagen, 0, 0, lienzo.width, lienzo.height)
+    const ancho = imagen.width
     imagen.close()
-    const reducida = await new Promise<Blob | null>((resolve) => lienzo.toBlob(resolve, 'image/jpeg', 0.9))
-    return reducida && reducida.size < archivo.size ? reducida : archivo
+    let reducida: Blob | null = null
+    for (const calidad of [0.9, 0.8, 0.7]) {
+      const intento = await new Promise<Blob | null>((resolve) => lienzo.toBlob(resolve, 'image/jpeg', calidad))
+      if (intento && (!reducida || intento.size < reducida.size)) reducida = intento
+      if (intento && intento.size <= LIMITE_ENVIO) break
+    }
+    return reducida && (demasiadoGrande || reducida.size < archivo.size)
+      ? { blob: reducida, factor: lienzo.width / ancho }
+      : { blob: archivo, factor: 1 }
   } catch {
-    return archivo
+    return { blob: archivo, factor: 1 }
   }
 }
 
@@ -319,9 +379,11 @@ function esNivel(valor: unknown): valor is Nivel {
 }
 
 function Fruta({ fruto, src, alt }: { fruto: Fruto; src?: string; alt: string }) {
+  // Si el enlace de la foto venció o no carga, se muestra la ilustración en lugar de una imagen rota
+  const [falloSrc, setFalloSrc] = useState<string | null>(null)
   return (
     <div className={`fruit-photo fruit-photo--${fruto}`}>
-      {src ? <img src={src} alt={alt} /> : <span className="fruit-placeholder" role="img" aria-label={alt}><i aria-hidden="true" /></span>}
+      {src && falloSrc !== src ? <img src={src} alt={alt} onError={() => setFalloSrc(src)} /> : <span className="fruit-placeholder" role="img" aria-label={alt}><i aria-hidden="true" /></span>}
     </div>
   )
 }
@@ -332,12 +394,14 @@ function FotoEditable({
   alt,
   etiqueta,
   onRemove,
+  onReplace,
 }: {
   fruto: Fruto
   src: string
   alt: string
   etiqueta: string
   onRemove: () => void
+  onReplace?: (event: ChangeEvent<HTMLInputElement>) => void
 }) {
   return (
     <div className="photo-tile">
@@ -346,13 +410,19 @@ function FotoEditable({
         <Fruta fruto={fruto} src={src} alt={alt} />
         <button className="photo-remove" type="button" onClick={onRemove} aria-label={`Quitar ${etiqueta}`} title={`Quitar ${etiqueta}`}>×</button>
       </div>
+      {onReplace && (
+        <label className="button button--secondary photo-replace">
+          Reemplazar esta foto
+          <input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={onReplace} />
+        </label>
+      )}
     </div>
   )
 }
 
 function App() {
   const { estado: estadoSesion, usuario, iniciarSesion, registrar, cerrarSesion, peticionConSesion } = useAuth()
-  const [vistaElegida, setVista] = useState<Vista>(TOKEN_RESTABLECER ? 'nueva-contrasena' : 'inicio')
+  const [vistaElegida, setVista] = useState<Vista>(TOKEN_RESTABLECER ? 'nueva-contrasena' : TOKEN_VERIFICAR ? 'inicio-sesion' : 'inicio')
   // Sin sesión solo se pueden ver las pantallas de acceso
   const vista: Vista = estadoSesion === 'anonimo' && !VISTAS_ACCESO.includes(vistaElegida)
     ? 'inicio-sesion'
@@ -403,13 +473,62 @@ function App() {
   const mascaraRecorteDanio = useRef<HTMLCanvasElement | null>(null)
   const trazoActivo = useRef(false)
   const [filtroFruto, setFiltroFruto] = useState<'todos' | Fruto>('todos')
-  const [filtroFecha, setFiltroFecha] = useState<'todos' | '7' | '30'>('todos')
+  const [fechaDesde, setFechaDesde] = useState('')
+  const [fechaHasta, setFechaHasta] = useState('')
+  const [estFruto, setEstFruto] = useState<'todos' | Fruto>('todos')
+  const [estDesde, setEstDesde] = useState('')
+  const [estHasta, setEstHasta] = useState('')
   const [paginaHistorial, setPaginaHistorial] = useState(0)
+  const [detalleDesdeHistorial, setDetalleDesdeHistorial] = useState(true)
   const [menuAbierto, setMenuAbierto] = useState(false)
+  const [ayudaAbierta, setAyudaAbierta] = useState(false)
+  const [eventoInstalar, setEventoInstalar] = useState<EventoInstalar | null>(null)
+  const [instalada, setInstalada] = useState(yaInstalada)
+
+  useEffect(() => {
+    const alOfrecer = (event: Event) => {
+      event.preventDefault()   // se muestra el botón propio en lugar del aviso del navegador
+      setEventoInstalar(event as EventoInstalar)
+    }
+    const alInstalar = () => { setInstalada(true); setEventoInstalar(null) }
+    window.addEventListener('beforeinstallprompt', alOfrecer)
+    window.addEventListener('appinstalled', alInstalar)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', alOfrecer)
+      window.removeEventListener('appinstalled', alInstalar)
+    }
+  }, [])
+
+  const instalarApp = async () => {
+    if (!eventoInstalar) return
+    await eventoInstalar.prompt()
+    const { outcome } = await eventoInstalar.userChoice
+    if (outcome === 'accepted') setInstalada(true)
+    setEventoInstalar(null)   // el evento solo sirve una vez
+  }
   const [cargando, setCargando] = useState(false)
   const [mensajeError, setMensajeError] = useState('')
   const [exportInfo, setExportInfo] = useState<{ nombre: string; cantidad: number } | null>(null)
   const [correoAcceso, setCorreoAcceso] = useState('')
+  const [reenvioMensaje, setReenvioMensaje] = useState('')
+
+  // Abre el enlace del correo de verificación (?verificar=<token>)
+  useEffect(() => {
+    if (!TOKEN_VERIFICAR) return
+    verificarCorreo(TOKEN_VERIFICAR)
+      .then(() => setAvisoAcceso('Tu correo quedó verificado. Ya puedes iniciar sesión.'))
+      .catch((error: unknown) => setErrorAcceso(mensajeDeError(error)))
+  }, [])
+
+  const reenviarEnlace = async (correo: string) => {
+    setReenvioMensaje('')
+    try {
+      await reenviarVerificacion(correo)
+      setReenvioMensaje('Listo. Si la cuenta está pendiente, te enviamos un nuevo enlace. Revisa también el correo no deseado.')
+    } catch (error) {
+      setReenvioMensaje(mensajeDeError(error))
+    }
+  }
 
   const usuarioId = usuario?.id
   useEffect(() => {
@@ -533,18 +652,35 @@ function App() {
     return () => { cancelado = true }
   }, [vista, vistaEditor, objetivoEditor, resultado])
 
-  const registrosFiltrados = useMemo(() => {
-    const limite = filtroFecha === 'todos' ? 0 : APP_NOW - Number(filtroFecha) * 24 * 60 * 60 * 1000
-    return registros.filter((registro) => (
-      (filtroFruto === 'todos' || registro.fruto === filtroFruto)
-      && (!limite || !registro.fechaMs || registro.fechaMs >= limite)
-    ))
-  }, [filtroFecha, filtroFruto, registros])
-  const registrosPagina = registrosFiltrados.slice(paginaHistorial * 3, paginaHistorial * 3 + 3)
-  const seleccionado = registros.find((registro) => registro.id === registroSeleccionado)
+  const registrosFiltrados = useMemo(
+    () => filtrarRegistros(registros, filtroFruto, fechaDesde, fechaHasta),
+    [fechaDesde, fechaHasta, filtroFruto, registros],
+  )
   const promedio = registros.length
     ? registros.reduce((total, registro) => total + registro.porcentaje, 0) / registros.length
     : 0
+  const registrosEstadisticas = useMemo(
+    () => filtrarRegistros(registros, estFruto, estDesde, estHasta),
+    [estDesde, estFruto, estHasta, registros],
+  )
+  const estadisticas = useMemo(() => {
+    const total = registrosEstadisticas.length
+    const promedioFiltrado = total ? registrosEstadisticas.reduce((suma, r) => suma + r.porcentaje, 0) / total : 0
+    const mayor = registrosEstadisticas.reduce((max, r) => Math.max(max, r.porcentaje), 0)
+    const porNivel = (['sano', 'leve', 'moderado', 'severo'] as Nivel[]).map((nivel) => ({
+      nivel, cantidad: registrosEstadisticas.filter((r) => r.nivel === nivel).length,
+    }))
+    const porFruto = (['jitomate', 'aguacate'] as Fruto[]).map((tipo) => {
+      const delTipo = registrosEstadisticas.filter((r) => r.fruto === tipo)
+      return {
+        tipo, cantidad: delTipo.length,
+        promedio: delTipo.length ? delTipo.reduce((suma, r) => suma + r.porcentaje, 0) / delTipo.length : 0,
+      }
+    })
+    return { total, promedio: promedioFiltrado, mayor, porNivel, porFruto }
+  }, [registrosEstadisticas])
+  const registrosPagina = registrosFiltrados.slice(paginaHistorial * REGISTROS_POR_PAGINA, (paginaHistorial + 1) * REGISTROS_POR_PAGINA)
+  const seleccionado = registros.find((registro) => registro.id === registroSeleccionado)
 
   const cantidadFotos = fruto === 'aguacate' && tejido === 'pulpa' ? 1 : 2
   const quitarFoto = (indice: number) => {
@@ -564,20 +700,36 @@ function App() {
     setVista('captura')
   }
 
-  const elegirArchivo = async (event: ChangeEvent<HTMLInputElement>, agregar = false) => {
-    const seleccion = Array.from(event.target.files ?? [])
+  // `reemplazar` es la posición de la foto que se sustituye; sin él, se agrega o se reemplaza todo el conjunto.
+  const elegirArchivo = async (event: ChangeEvent<HTMLInputElement>, agregar = false, reemplazar?: number) => {
+    const seleccionInicial = Array.from(event.target.files ?? []).slice(0, reemplazar === undefined ? undefined : 1)
     event.target.value = ''
-    if (!seleccion.length) return
+    if (!seleccionInicial.length) return
     const formatosPermitidos = ['image/jpeg', 'image/png', 'image/webp']
-    const invalido = seleccion.find((file) => file.size > 10 * 1024 * 1024 || !formatosPermitidos.includes(file.type))
+    const invalido = seleccionInicial.find((file) => file.size > 10 * 1024 * 1024 || !(formatosPermitidos.includes(file.type) || esHeif(file)))
     if (invalido) {
       setMensajeError(invalido.size > 10 * 1024 * 1024
         ? 'Cada archivo debe tener un máximo de 10 MB.'
-        : 'Selecciona imágenes JPG, PNG o WEBP válidas.')
+        : 'Selecciona imágenes JPG, PNG, WEBP o HEIF válidas.')
       setVista('imagen-invalida')
       return
     }
-    const nuevosArchivos = agregar ? [...archivos, ...seleccion] : seleccion
+    let seleccion = seleccionInicial
+    if (seleccionInicial.some(esHeif)) {
+      setCargando(true)
+      try {
+        seleccion = await Promise.all(seleccionInicial.map((file) => (esHeif(file) ? convertirHeifAJpg(file) : file)))
+      } catch {
+        setMensajeError('No se pudo abrir la fotografía HEIF. Expórtala como JPG e inténtalo de nuevo.')
+        setVista('imagen-invalida')
+        return
+      } finally {
+        setCargando(false)
+      }
+    }
+    const nuevosArchivos = reemplazar !== undefined
+      ? archivos.map((actual, indice) => (indice === reemplazar ? seleccion[0] : actual))
+      : agregar ? [...archivos, ...seleccion] : seleccion
     if (nuevosArchivos.length > cantidadFotos) {
       setMensajeError(`Selecciona exactamente ${cantidadFotos} fotografía(s) para este análisis.`)
       setVista('imagen-invalida')
@@ -594,9 +746,11 @@ function App() {
     setArchivos(nuevosArchivos)
     setVistasPrevias(nuevasVistas)
     setVistaPrevia(nuevasVistas[0] ?? null)
-    setCalibraciones(agregar
-      ? [...calibraciones.slice(0, archivos.length), ...seleccion.map(() => ({ cm: '', px: '' }))]
-      : nuevosArchivos.map(() => ({ cm: '', px: '' })))
+    setCalibraciones(reemplazar !== undefined
+      ? calibraciones.map((valor, indice) => (indice === reemplazar ? { cm: '', px: '' } : valor))
+      : agregar
+        ? [...calibraciones.slice(0, archivos.length), ...seleccion.map(() => ({ cm: '', px: '' }))]
+        : nuevosArchivos.map(() => ({ cm: '', px: '' })))
     if (registroEnEdicion) {
       setResultado(null)
     }
@@ -650,14 +804,16 @@ function App() {
     const datos = new FormData()
     datos.append('fruto', fruto)
     datos.append('tipo_tejido', tejido)
+    const factores: number[] = []
     for (const file of archivos) {
-      const preparada = await prepararParaEnvio(file)
-      datos.append('imagenes', preparada, preparada === file ? file.name : 'foto.jpg')
+      const { blob, factor } = await prepararParaEnvio(file)
+      factores.push(factor)
+      datos.append('imagenes', blob, blob === file ? file.name : 'foto.jpg')
     }
     if (calibracionesActivas.some(({ cm, px }) => cm.trim() && px.trim())) {
-      datos.append('calibraciones_json', JSON.stringify(calibracionesActivas.map(({ cm, px }) => ({
+      datos.append('calibraciones_json', JSON.stringify(calibracionesActivas.map(({ cm, px }, indice) => ({
         cm: cm.trim() ? Number(cm) : null,
-        px: px.trim() ? Number(px) : null,
+        px: px.trim() ? Number(px) * (factores[indice] ?? 1) : null,
       }))))
     }
 
@@ -772,8 +928,8 @@ function App() {
       datos.append('resultado_json', JSON.stringify(resultadoGuardar))
       // Misma reducción que al analizar: Vercel rechaza peticiones de más de 4.5 MB (error 413).
       for (const archivo of archivos) {
-        const preparada = await prepararParaEnvio(archivo)
-        datos.append('imagenes', preparada, preparada === archivo ? archivo.name : 'foto.jpg')
+        const { blob } = await prepararParaEnvio(archivo)
+        datos.append('imagenes', blob, blob === archivo ? archivo.name : 'foto.jpg')
       }
       const serverId = anterior?.serverId
       const persistido = await peticionConSesion<Registro>(
@@ -923,7 +1079,7 @@ function App() {
     }
   }
 
-  const irARegistro = async (registro: Registro) => {
+  const irARegistro = async (registro: Registro, desdeHistorial = true) => {
     try {
       let seleccionado = registro
       if (registro.serverId && !registroEnCacheLocal(registro)) {
@@ -935,6 +1091,7 @@ function App() {
         setRegistros((actuales) => actuales.map((item) => item.id === seleccionado.id ? seleccionado : item))
       }
       setRegistroSeleccionado(seleccionado.id)
+      setDetalleDesdeHistorial(desdeHistorial)
       setMensajeError('')
       setVista('detalle')
     } catch (error) {
@@ -1263,6 +1420,8 @@ function App() {
     const datos = new FormData(event.currentTarget)
     const correo = String(datos.get('correo') ?? '')
     const contrasena = String(datos.get('contrasena') ?? '')
+    setCorreoAcceso(correo.trim())
+    setReenvioMensaje('')
     void enviarAcceso(validarLogin(correo, contrasena), () => iniciarSesion(correo, contrasena))
   }
 
@@ -1275,7 +1434,14 @@ function App() {
       contrasena: String(datos.get('contrasena') ?? ''),
       confirmacion: String(datos.get('confirmacion') ?? ''),
     }
-    void enviarAcceso(validarRegistro(campos), () => registrar(campos))
+    let creado: Awaited<ReturnType<typeof registrar>> | null = null
+    void enviarAcceso(validarRegistro(campos), async () => { creado = await registrar(campos) }, () => {
+      if (creado && !creado.verificado) {
+        setCorreoAcceso(campos.correo.trim())
+        setReenvioMensaje('')
+        irA('verifica-correo')
+      } else irA('inicio')
+    })
   }
 
   const confirmarRecuperacion = (event: FormEvent<HTMLFormElement>) => {
@@ -1307,6 +1473,7 @@ function App() {
   const esAcceso = vista === 'inicio-sesion'
     || vista === 'registro'
     || vista === 'recuperar-acceso'
+    || vista === 'verifica-correo'
     || vista === 'revisa-correo'
     || vista === 'nueva-contrasena'
 
@@ -1328,7 +1495,7 @@ function App() {
           <div className="sidebar-profile">
             <span className="avatar">{iniciales(usuario?.nombre ?? '')}</span>
             <span><strong>{usuario?.nombre}</strong><small>{usuario?.correo}</small></span>
-            <button onClick={salir} aria-label="Cerrar sesión" title="Cerrar sesión">⏻</button>
+            <button onClick={salir} aria-label="Cerrar sesión" title="Cerrar sesión">Salir</button>
           </div>
         </aside>
       )}
@@ -1342,7 +1509,34 @@ function App() {
             </button>
             <div className="breadcrumbs"><span>Laboratorio</span><span aria-hidden="true">/</span><strong>Supervisión y calidad</strong></div>
             <div className="header-actions">
-              <span className="demo-badge">ANÁLISIS</span>
+              {eventoInstalar && !instalada && (
+                <button className="install-trigger" onClick={() => void instalarApp()}>Instalar app</button>
+              )}
+              <div className="help-wrap">
+                <button className="help-trigger" onClick={() => setAyudaAbierta((abierta) => !abierta)} aria-expanded={ayudaAbierta}>Ayuda</button>
+                {ayudaAbierta && (
+                  <div className="help-popover" role="dialog" aria-label="Ayuda">
+                    <strong>Consejos para la fotografía</strong>
+                    <ul>
+                      <li>Luz difusa y uniforme, sin reflejos ni sombras.</li>
+                      <li>El fruto completo dentro del marco, a unos 30 cm.</li>
+                      <li>Celular quieto para que la imagen salga enfocada.</li>
+                      <li>Fondo liso y claro.</li>
+                    </ul>
+                    {!instalada && (
+                      <small className="help-install">
+                        {eventoInstalar
+                          ? 'Puedes instalar Escala en este dispositivo con el botón "Instalar app".'
+                          : esIphone
+                            ? 'Para instalar Escala en iPhone, abre Compartir y elige "Agregar a pantalla de inicio".'
+                            : 'Para instalar Escala, usa la opción "Instalar" del menú del navegador.'}
+                      </small>
+                    )}
+                    <a className="button button--secondary" href={enlaceReporte(usuario?.nombre ?? '', usuario?.correo ?? '', vista, mensajeError)}>Reportar un problema</a>
+                    <small>También puedes escribirnos a <a href={`mailto:${CORREO_SOPORTE}`}>{CORREO_SOPORTE}</a></small>
+                  </div>
+                )}
+              </div>
               <button className="account-trigger" onClick={() => setMenuAbierto((abierto) => !abierto)} aria-label={`Cuenta de ${usuario?.nombre ?? ''}`} title={usuario?.correo}>{iniciales(usuario?.nombre ?? '')}</button>
               <button className="menu-trigger" onClick={() => setMenuAbierto((abierto) => !abierto)} aria-expanded={menuAbierto}>
                 Menú <span aria-hidden="true">☰</span>
@@ -1369,11 +1563,17 @@ function App() {
           <form onSubmit={confirmarLogin} onInput={limpiarErrorCampo} noValidate>
             {avisoAcceso && !errorAcceso && <div className="notice notice--success" role="status">{avisoAcceso}</div>}
             {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
+            {errorAcceso.startsWith(TEXTO_SIN_VERIFICAR) && (
+              <>
+                <button className="button button--secondary" type="button" onClick={() => void reenviarEnlace(correoAcceso)}>Reenviar enlace de verificación</button>
+                {reenvioMensaje && <div className="notice notice--success" role="status">{reenvioMensaje}</div>}
+              </>
+            )}
             <CampoAcceso etiqueta="Correo electrónico" error={erroresCampo.correo}>
               <input type="email" name="correo" autoComplete="email" placeholder="nombre@laboratorio.com" />
             </CampoAcceso>
             <CampoAcceso etiqueta="Contraseña" error={erroresCampo.contrasena}>
-              <input type="password" name="contrasena" autoComplete="current-password" placeholder="Tu contraseña" />
+              <InputContrasena name="contrasena" autoComplete="current-password" placeholder="Tu contraseña" />
             </CampoAcceso>
             <button className="text-button auth-link" type="button" onClick={() => irA('recuperar-acceso')}>¿Olvidaste tu contraseña?</button>
             <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
@@ -1401,13 +1601,13 @@ function App() {
             <CampoAcceso
               etiqueta="Contraseña"
               error={erroresCampo.contrasena}
-              ayuda={`${requisitosContrasena(contrasenaNueva).cumple ? '✓' : '•'} ${TEXTO_REQUISITOS_CONTRASENA}`}
+              ayuda={<RequisitosContrasena contrasena={contrasenaNueva} />}
             >
-              <input type="password" name="contrasena" autoComplete="new-password" placeholder="Mínimo 8 caracteres"
+              <InputContrasena name="contrasena" autoComplete="new-password" placeholder="Mínimo 8 caracteres"
                 onChange={(event) => setContrasenaNueva(event.target.value)} />
             </CampoAcceso>
             <CampoAcceso etiqueta="Confirmar contraseña" error={erroresCampo.confirmacion}>
-              <input type="password" name="confirmacion" autoComplete="new-password" placeholder="Repite la contraseña" />
+              <InputContrasena name="confirmacion" autoComplete="new-password" placeholder="Repite la contraseña" />
             </CampoAcceso>
             <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
               {enviandoAcceso ? 'Creando cuenta…' : 'Crear cuenta'}
@@ -1437,6 +1637,22 @@ function App() {
         </section>
       )}
 
+      {vista === 'verifica-correo' && (
+        <section className="card auth-card">
+          <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
+          <div className="auth-success-icon" aria-hidden="true">✓</div>
+          <PageHeading title="Confirma tu correo" subtitle="Tu cuenta quedó registrada, falta un paso." />
+          <div className="notice notice--success" role="status">
+            Enviamos un enlace de confirmación a {correoAcceso || 'tu correo'}. Ábrelo para activar tu cuenta.
+          </div>
+          <p className="helper-text">El enlace vence en 24 horas. Revisa también la carpeta de correo no deseado. No podrás iniciar sesión hasta confirmarlo.</p>
+          {reenvioMensaje && <div className="notice notice--success" role="status">{reenvioMensaje}</div>}
+          <button className="button button--primary" onClick={() => { setAvisoAcceso(''); irA('inicio-sesion') }}>Ya lo confirmé, iniciar sesión</button>
+          <button className="button button--secondary" onClick={() => void reenviarEnlace(correoAcceso)}>Reenviar enlace</button>
+          <button className="text-button auth-link" onClick={() => { setCorreoAcceso(''); irA('registro') }}>Usar otro correo</button>
+        </section>
+      )}
+
       {vista === 'revisa-correo' && (
         <section className="card auth-card">
           <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
@@ -1462,13 +1678,13 @@ function App() {
               <CampoAcceso
                 etiqueta="Nueva contraseña"
                 error={erroresCampo.contrasena}
-                ayuda={`${requisitosContrasena(contrasenaNueva).cumple ? '✓' : '•'} ${TEXTO_REQUISITOS_CONTRASENA}`}
+                ayuda={<RequisitosContrasena contrasena={contrasenaNueva} />}
               >
-                <input type="password" name="contrasena" autoComplete="new-password" placeholder="Mínimo 8 caracteres"
+                <InputContrasena name="contrasena" autoComplete="new-password" placeholder="Mínimo 8 caracteres"
                   onChange={(event) => setContrasenaNueva(event.target.value)} />
               </CampoAcceso>
               <CampoAcceso etiqueta="Confirmar contraseña" error={erroresCampo.confirmacion}>
-                <input type="password" name="confirmacion" autoComplete="new-password" placeholder="Repite la contraseña" />
+                <InputContrasena name="confirmacion" autoComplete="new-password" placeholder="Repite la contraseña" />
               </CampoAcceso>
               <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
                 {enviandoAcceso ? 'Guardando…' : 'Guardar contraseña'}
@@ -1544,18 +1760,24 @@ function App() {
           {fruto === 'aguacate' && (
             <section className="card">
               <h2>Tipo de tejido</h2>
-              <label>Selecciona el tejido
-                <select value={tejido} onChange={(event) => {
-                  setTejido(event.target.value as Tejido)
-                  setCalibraciones([{ cm: '', px: '' }, { cm: '', px: '' }])
-                  setArchivos([])
-                  setVistasPrevias([])
-                  setVistaPrevia(null)
-                }}>
-                  <option value="cascara">Cáscara · dos vistas exteriores</option>
-                  <option value="pulpa">Pulpa · una fotografía</option>
-                </select>
-              </label>
+              <div className="fruit-selector tissue-selector" role="group" aria-label="Tipo de tejido">
+                {([['cascara', 'Cáscara', 'Dos vistas exteriores'], ['pulpa', 'Pulpa', 'Una fotografía']] as const).map(([valor, titulo, detalle]) => (
+                  <button
+                    key={valor}
+                    type="button"
+                    className={tejido === valor ? 'selected' : ''}
+                    aria-pressed={tejido === valor}
+                    onClick={() => {
+                      if (tejido === valor) return
+                      setTejido(valor)
+                      setCalibraciones([{ cm: '', px: '' }, { cm: '', px: '' }])
+                      setArchivos([])
+                      setVistasPrevias([])
+                      setVistaPrevia(null)
+                    }}
+                  ><strong>{titulo}</strong><small>{detalle}</small></button>
+                ))}
+              </div>
             </section>
           )}
           <div className="notice notice--warning">
@@ -1576,16 +1798,33 @@ function App() {
                   alt={`Fotografía original, vista ${index + 1}`}
                   etiqueta={`Vista ${index + 1} · ${archivos[index]?.name ?? 'fotografía seleccionada'}`}
                   onRemove={() => quitarFoto(index)}
+                  onReplace={(event) => void elegirArchivo(event, false, index)}
                 />
               ))}
-              <label className="button button--primary">
-                {archivos.length ? 'Capturar siguiente vista' : 'Capturar fotografía'}
-                <input hidden type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(event) => void elegirArchivo(event, true)} />
-              </label>
-              <label className="button button--secondary">
-                Importar {cantidadFotos === 2 ? 'fotografías' : 'fotografía'}
-                <input hidden type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => void elegirArchivo(event)} />
-              </label>
+              {archivos.length >= cantidadFotos ? (
+                <>
+                  <button className="button button--primary" disabled={cargando} onClick={() => void analizar()}>{mensajeError ? 'Reintentar análisis' : 'Analizar muestra'}</button>
+                  <button className="button button--secondary" onClick={repetirCaptura}>Cambiar fotografías</button>
+                </>
+              ) : (
+                <>
+                  <label className="button button--primary">
+                    {archivos.length ? 'Capturar siguiente vista' : 'Capturar fotografía'}
+                    <input hidden type="file" accept={FORMATOS_ACEPTADOS} capture="environment" onChange={(event) => void elegirArchivo(event, true)} />
+                  </label>
+                  {archivos.length === 0 ? (
+                    <label className="button button--secondary">
+                      Importar {cantidadFotos === 2 ? 'fotografías' : 'fotografía'}
+                      <input hidden type="file" accept={FORMATOS_ACEPTADOS} multiple={cantidadFotos > 1} onChange={(event) => void elegirArchivo(event)} />
+                    </label>
+                  ) : (
+                    <label className="button button--secondary">
+                      Importar siguiente vista
+                      <input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={(event) => void elegirArchivo(event, true)} />
+                    </label>
+                  )}
+                </>
+              )}
               {avisoAnalisis && <div className="notice notice--warning" role="status">{avisoAnalisis}</div>}
               {mensajeError && <div className="notice notice--error" role="alert">{mensajeError}</div>}
             </section>
@@ -1646,6 +1885,7 @@ function App() {
                     alt={`Fotografía de vista ${index + 1}`}
                     etiqueta={`Vista ${index + 1} · ${archivos[index]?.name ?? 'fotografía seleccionada'}`}
                     onRemove={() => quitarFoto(index)}
+                    onReplace={(event) => void elegirArchivo(event, false, index)}
                   />
                 ))}
               </div>
@@ -1747,11 +1987,11 @@ function App() {
               {confirmacionEdicion && (
                 <section className="card save-confirmation" role="alertdialog" aria-labelledby="save-analysis-title" aria-describedby="save-analysis-description">
                   <h2 id="save-analysis-title">Confirmar cambios del análisis</h2>
-                  <p id="save-analysis-description">Se guardarán las máscaras, las áreas y el grado recalculados en tu historial de Supabase. Las fotografías originales no se modifican.</p>
+                  <p id="save-analysis-description">Se guardarán las máscaras, las áreas y el grado recalculados en tu historial. Las fotografías originales no se modifican.</p>
                   <p><strong>{confirmacionEdicion.porcentaje.toFixed(2)} % · Grado {confirmacionEdicion.grado}</strong></p>
                   <div className="confirmation-actions">
                     <button className="button button--primary" disabled={cargando || confirmacionVistas} onClick={() => void guardarAnalisis(confirmacionEdicion)}>{cargando ? 'Guardando…' : 'Confirmar y guardar'}</button>
-                    <button className="button button--secondary" disabled={cargando} onClick={() => setConfirmacionEdicion(null)}>Seguir editando</button>
+                    <button className="button button--secondary" disabled={cargando} onClick={() => setConfirmacionEdicion(null)}>Volver al editor</button>
                   </div>
                 </section>
               )}
@@ -1764,7 +2004,6 @@ function App() {
                   : void guardarAnalisis()}
               >{cargando ? 'Guardando…' : registroEnEdicion ? 'Revisar y guardar cambios' : 'Guardar análisis'}</button>}
               <button className="button button--secondary button--wide" onClick={iniciarAnalisis}>Nuevo análisis</button>
-              <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Volver al historial</button>
             </div>
           </div>
         </>
@@ -1840,13 +2079,16 @@ function App() {
                       alt={`Foto original para vista ${index + 1}`}
                       etiqueta={`Vista ${index + 1}`}
                       onRemove={() => quitarFoto(index)}
+                      onReplace={(event) => void elegirArchivo(event, false, index)}
                     />
                   ))}
                 </div>
-                <label className="button button--secondary">
-                  Agregar o reemplazar fotografías
-                  <input hidden type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => void elegirArchivo(event)} />
-                </label>
+                {archivos.length < cantidadFotos && (
+                  <label className="button button--secondary">
+                    Agregar fotografía faltante
+                    <input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={(event) => void elegirArchivo(event, true)} />
+                  </label>
+                )}
               </section>
               {confirmacionEdicion && (
                 <section className="card save-confirmation" role="alertdialog" aria-labelledby="editor-save-title" aria-describedby="editor-save-description">
@@ -1855,13 +2097,13 @@ function App() {
                   <p><strong>{confirmacionEdicion.porcentaje.toFixed(2)} % · Grado {confirmacionEdicion.grado}</strong></p>
                   <div className="confirmation-actions">
                     <button className="button button--primary" disabled={cargando || confirmacionVistas} onClick={() => void guardarAnalisis(confirmacionEdicion)}>{cargando ? 'Guardando…' : 'Confirmar y guardar'}</button>
-                    <button className="button button--secondary" disabled={cargando || confirmacionVistas} onClick={() => void guardarAnalisis(confirmacionEdicion, true)}>{cargando ? 'Guardando…' : 'Guardar avance y seguir editando'}</button>
+                    <button className="button button--secondary" disabled={cargando || confirmacionVistas} onClick={() => void guardarAnalisis(confirmacionEdicion, true)}>{cargando ? 'Guardando…' : 'Guardar y seguir editando'}</button>
                     <button className="button button--secondary" disabled={cargando} onClick={() => setConfirmacionEdicion(null)}>Seguir editando</button>
                   </div>
                 </section>
               )}
-              <button className="button button--primary button--wide" disabled={cargando} onClick={() => void guardarMascaraEditada()}>Recalcular y revisar cambios</button>
-              <button className="button button--secondary button--wide" disabled={cargando} onClick={() => irA(registroEnEdicion ? 'detalle' : 'resultado')}>Cancelar</button>
+              {!confirmacionEdicion && <button className="button button--primary button--wide" disabled={cargando} onClick={() => void guardarMascaraEditada()}>Recalcular y revisar cambios</button>}
+              <button className="button button--secondary button--wide" disabled={cargando} onClick={() => irA(registroEnEdicion ? 'detalle' : 'resultado')}>Salir sin guardar</button>
             </div>
           </div>
         </>
@@ -1869,44 +2111,46 @@ function App() {
 
       {vista === 'guardado' && seleccionado && (
         <>
-          <PageHeading title="Análisis guardado" subtitle="La muestra se agregó al historial remoto de tu laboratorio." />
+          <PageHeading title="Análisis guardado" subtitle="La muestra se agregó al historial de tu laboratorio." />
           <section className="card saved-card">
             <div className="auth-success-icon" aria-hidden="true">✓</div>
             <h2>Guardado correcto</h2>
             <p>El registro {seleccionado.id} está disponible en tu historial.</p>
             <ResultMetric registro={seleccionado} />
           </section>
-          <button className="button button--primary button--wide" onClick={() => irARegistro(seleccionado)}>Ver detalle del análisis</button>
-          <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Volver al historial</button>
+          <button className="button button--primary button--wide" onClick={() => irARegistro(seleccionado, false)}>Ver detalle del análisis</button>
+          <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Ir al historial</button>
           <button className="button button--secondary button--wide" onClick={iniciarAnalisis}>Nuevo análisis</button>
         </>
       )}
 
       {vista === 'historial' && (
         <>
-          <PageHeading title={registrosFiltrados.length ? 'Historial de análisis' : 'Historial vacío'} subtitle="Consulta y edita tus análisis guardados en Supabase." />
+          <PageHeading title={registrosFiltrados.length ? 'Historial de análisis' : 'Historial vacío'} subtitle="Consulta y edita tus análisis guardados." />
           {mensajeError && <div className="notice notice--warning" role="status">{mensajeError}</div>}
           <section className="card filter-card">
-            <label>Fecha <select value={filtroFecha} onChange={(e) => { setFiltroFecha(e.target.value as 'todos' | '7' | '30'); setPaginaHistorial(0) }} aria-label="Filtrar por fecha"><option value="todos">Todas las fechas</option><option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option></select></label>
-            <label>Fruto <select value={filtroFruto} onChange={(e) => { setFiltroFruto(e.target.value as 'todos' | Fruto); setPaginaHistorial(0) }} aria-label="Filtrar por fruto"><option value="todos">Todos los frutos</option><option value="jitomate">Jitomate</option><option value="aguacate">Aguacate</option></select></label>
-            <button className="button button--primary" onClick={iniciarAnalisis}>Nuevo análisis</button>
+            <FiltrosRegistros
+              fruto={filtroFruto} desde={fechaDesde} hasta={fechaHasta}
+              onFruto={(valor) => { setFiltroFruto(valor); setPaginaHistorial(0) }}
+              onDesde={(valor) => { setFechaDesde(valor); setPaginaHistorial(0) }}
+              onHasta={(valor) => { setFechaHasta(valor); setPaginaHistorial(0) }}
+              onLimpiar={() => { setFiltroFruto('todos'); setFechaDesde(''); setFechaHasta(''); setPaginaHistorial(0) }}
+            />
             <button className="button button--secondary" onClick={exportar} disabled={!registrosFiltrados.length}>Exportar Excel</button>
           </section>
           <div className="history-results">
-            <small className="helper-text">Los análisis se sincronizan con Supabase; este navegador conserva una copia local.</small>
             {registrosFiltrados.length ? (
               <section className="record-list">
                 {registrosPagina.map((registro) => <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} onEdit={() => editarRegistro(registro)} />)}
-                <small>{paginaHistorial * 3 + 1}–{Math.min((paginaHistorial + 1) * 3, registrosFiltrados.length)} de {registrosFiltrados.length} muestras · Hora local</small>
-                {registrosFiltrados.length > (paginaHistorial + 1) * 3 && <button className="button button--secondary" onClick={() => setPaginaHistorial((pagina) => pagina + 1)}>Siguiente página</button>}
+                <small>{paginaHistorial * REGISTROS_POR_PAGINA + 1}–{Math.min((paginaHistorial + 1) * REGISTROS_POR_PAGINA, registrosFiltrados.length)} de {registrosFiltrados.length} muestras</small>
+                {registrosFiltrados.length > (paginaHistorial + 1) * REGISTROS_POR_PAGINA && <button className="button button--secondary" onClick={() => setPaginaHistorial((pagina) => pagina + 1)}>Siguiente página</button>}
                 {paginaHistorial > 0 && <button className="button button--secondary" onClick={() => setPaginaHistorial((pagina) => pagina - 1)}>Página anterior</button>}
               </section>
             ) : (
               <section className="card empty-card">
-                <h2>Tu primera muestra empieza aquí</h2>
-                <p>◉ Sin análisis guardados</p>
-                <p>Los resultados reales que guardes aparecerán en este historial.</p>
-                <button className="button button--primary" onClick={iniciarAnalisis}>Nuevo análisis</button>
+                <h2>{registros.length ? 'Sin resultados con estos filtros' : 'Tu primera muestra empieza aquí'}</h2>
+                <p>◉ {registros.length ? 'Ningún análisis coincide' : 'Sin análisis guardados'}</p>
+                <p>{registros.length ? 'Cambia el fruto o el rango de fechas para ver más análisis.' : 'Los resultados reales que guardes aparecerán en este historial.'}</p>
               </section>
             )}
           </div>
@@ -1915,7 +2159,7 @@ function App() {
 
       {vista === 'detalle' && seleccionado && (
         <>
-          <PageHeading title="Detalle de registro" subtitle={`Muestra ${seleccionado.id} · ${seleccionado.fecha}`} />
+          <PageHeading title="Detalle de registro" subtitle={`Muestra ${seleccionado.id} · ${fechaLegible(seleccionado)}`} />
           <div className="detail-layout">
             <section className="card detail-images">
               <h2>{seleccionado.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {seleccionado.tipoTejido === 'pulpa' ? 'Pulpa' : seleccionado.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</h2>
@@ -1944,7 +2188,7 @@ function App() {
                 <p>Área dañada: {seleccionado.calibracionDisponible ? `${seleccionado.areaDanioCm2} cm²` : 'Sin calibrar'}</p>
               </section>
               <button className="button button--primary button--wide" onClick={() => editarRegistro(seleccionado)}>Editar análisis</button>
-              <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Volver al historial</button>
+              {detalleDesdeHistorial && <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Volver al historial</button>}
               <button className="button button--primary button--wide" onClick={iniciarAnalisis}>Nuevo análisis</button>
               <button className="button button--danger button--wide" onClick={() => irA('confirmar-eliminacion')}>Eliminar registro</button>
             </div>
@@ -1964,19 +2208,47 @@ function App() {
 
       {vista === 'estadisticas' && (
         <>
-          <PageHeading title="Estadísticas" subtitle="Resumen de tus análisis guardados." />
-          <section className="metric-grid">
-            <article className="card metric-card"><span>Muestras analizadas</span><strong>{registros.length}</strong><small>Análisis guardados</small></article>
-            <article className="card metric-card"><span>Promedio de daño</span><strong>{promedio.toFixed(2)} %</strong><small>Segmentación de la superficie visible</small></article>
+          <PageHeading title="Estadísticas" subtitle="Resumen de tus análisis guardados, según los filtros que elijas." />
+          <section className="card filter-card">
+            <FiltrosRegistros
+              fruto={estFruto} desde={estDesde} hasta={estHasta}
+              onFruto={setEstFruto} onDesde={setEstDesde} onHasta={setEstHasta}
+              onLimpiar={() => { setEstFruto('todos'); setEstDesde(''); setEstHasta('') }}
+            />
           </section>
-          <section className="card">
-            <h2>Daño por fruto</h2>
-            {(['jitomate', 'aguacate'] as Fruto[]).map((tipo) => {
-              const cantidad = registros.filter((registro) => registro.fruto === tipo).length
-              return <div className="stat-row" key={tipo}><span>{tipo === 'jitomate' ? '🍅 Jitomate' : '🥑 Aguacate'}</span><strong>{cantidad} muestras</strong><div className="result-bar"><span style={{ width: `${Math.max(12, 100 * cantidad / Math.max(registros.length, 1))}%` }} /></div></div>
-            })}
-          </section>
-          <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Consultar historial</button>
+          {estadisticas.total ? (
+            <>
+              <section className="metric-grid">
+                <article className="card metric-card"><span>Muestras analizadas</span><strong>{estadisticas.total}</strong><small>Con los filtros aplicados</small></article>
+                <article className="card metric-card"><span>Promedio de daño</span><strong>{estadisticas.promedio.toFixed(2)} %</strong><small>Mayor daño: {estadisticas.mayor.toFixed(2)} %</small></article>
+              </section>
+              <section className="card">
+                <h2>Daño promedio por fruto</h2>
+                {estadisticas.porFruto.map(({ tipo, cantidad, promedio }) => (
+                  <div className="stat-row" key={tipo}>
+                    <span>{tipo === 'jitomate' ? '🍅 Jitomate' : '🥑 Aguacate'} · {cantidad} {cantidad === 1 ? 'muestra' : 'muestras'}</span>
+                    <strong>{cantidad ? `${promedio.toFixed(2)} %` : 'Sin datos'}</strong>
+                    <div className="result-bar"><span style={{ width: `${cantidad ? Math.min(promedio, 100) : 0}%` }} /></div>
+                  </div>
+                ))}
+              </section>
+              <section className="card">
+                <h2>Muestras por nivel de daño</h2>
+                {estadisticas.porNivel.map(({ nivel, cantidad }) => (
+                  <div className="stat-row" key={nivel}>
+                    <span className={`level level--${nivel}`}>● {NIVEL_TEXTO[nivel]}</span>
+                    <strong>{cantidad}</strong>
+                    <div className="result-bar"><span style={{ width: `${100 * cantidad / estadisticas.total}%` }} /></div>
+                  </div>
+                ))}
+              </section>
+            </>
+          ) : (
+            <section className="card empty-card">
+              <h2>{registros.length ? 'Sin datos con estos filtros' : 'Aún no hay estadísticas'}</h2>
+              <p>{registros.length ? 'Cambia el fruto o el rango de fechas.' : 'Guarda tu primer análisis para ver el resumen aquí.'}</p>
+            </section>
+          )}
         </>
       )}
 
@@ -1987,7 +2259,7 @@ function App() {
           <section className="card camera-card">
             <h2>Vista de cámara</h2>
             <div className="camera-unavailable"><span>⊘</span><strong>Cámara sin permiso</strong><small>No hay una vista previa disponible.</small></div>
-            <label className="button button--secondary">Importar imagen<input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={elegirArchivo} /></label>
+            <label className="button button--secondary">Importar imagen<input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={elegirArchivo} /></label>
           </section>
           <section className="card">
             <h2>Habilita el acceso</h2>
@@ -2006,9 +2278,9 @@ function App() {
           <section className="card">
             <h2>No se puede abrir la imagen</h2>
             <div className="notice notice--error"><strong>Formato de archivo no compatible</strong><br />{mensajeError || 'La imagen no pudo abrirse. No hay una previsualización ni un análisis disponible.'}</div>
-            <p>Selecciona una imagen JPG o PNG de hasta 10 MB. Comprueba que el archivo pueda abrirse y que el fruto sea visible.</p>
+            <p>Selecciona una imagen JPG, PNG, WEBP o HEIF de hasta 10 MB. Comprueba que el archivo pueda abrirse y que el fruto sea visible.</p>
             <label className="button button--primary">Capturar fotografía<input hidden type="file" accept="image/*" capture="environment" onChange={elegirArchivo} /></label>
-            <label className="button button--secondary">Importar otra imagen<input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={elegirArchivo} /></label>
+            <label className="button button--secondary">Importar otra imagen<input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={elegirArchivo} /></label>
             <button className="button button--secondary" onClick={() => irA('captura')}>Cancelar</button>
           </section>
         </>
@@ -2018,7 +2290,7 @@ function App() {
         <>
           <PageHeading title="Iluminación insuficiente" subtitle={`Revisión de fotografía · ${fruto} · Mejora la luz de la muestra.`} />
           <section className="card"><h2>Fotografía con poca luz</h2><Fruta fruto={fruto} src={vistaPrevia ?? undefined} alt="Fotografía con iluminación insuficiente" /><small>Fotografía conservada para revisión.</small></section>
-          <section className="card"><h2>Ajusta la iluminación</h2><div className="notice notice--warning"><strong>La superficie no se distingue bien</strong><br />Hay zonas oscuras que dificultan revisar el fruto. No se ha iniciado el análisis.</div><p>Usa luz difusa y uniforme. Evita sombras de la cámara, reflejos y focos directos. Mantén el fruto completo a unos 30 cm.</p><button className="button button--primary" onClick={repetirCaptura}>Repetir captura</button><label className="button button--secondary">Importar otra imagen<input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={elegirArchivo} /></label><button className="button button--secondary" onClick={() => irA('inicio')}>Cancelar</button></section>
+          <section className="card"><h2>Ajusta la iluminación</h2><div className="notice notice--warning"><strong>La superficie no se distingue bien</strong><br />Hay zonas oscuras que dificultan revisar el fruto. No se ha iniciado el análisis.</div><p>Usa luz difusa y uniforme. Evita sombras de la cámara, reflejos y focos directos. Mantén el fruto completo a unos 30 cm.</p><button className="button button--primary" onClick={repetirCaptura}>Repetir captura</button><label className="button button--secondary">Importar otra imagen<input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={elegirArchivo} /></label><button className="button button--secondary" onClick={() => irA('inicio')}>Cancelar</button></section>
         </>
       )}
 
@@ -2031,7 +2303,7 @@ function App() {
             <div className="notice notice--warning"><strong>El fruto no aparece completo o no se distingue con claridad.</strong><br />No se generó ni guardó un resultado.</div>
             <p>Centra el fruto completo, acércate hasta que ocupe la mayor parte del encuadre y utiliza un fondo liso.</p>
             <button className="button button--primary" onClick={repetirCaptura}>Repetir captura</button>
-            <label className="button button--secondary">Importar otra imagen<input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={elegirArchivo} /></label>
+            <label className="button button--secondary">Importar otra imagen<input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={elegirArchivo} /></label>
             <button className="button button--secondary" onClick={() => irA('inicio')}>Cancelar</button>
           </section>
         </>
@@ -2053,9 +2325,12 @@ function App() {
 
       {vista === 'error-analisis' && (
         <>
-          <PageHeading title="Error de análisis" subtitle="No hay un resultado disponible para esta muestra." />
+          <PageHeading
+            title={mensajeError.includes('seleccionaste') ? 'La fotografía no coincide' : 'Error de análisis'}
+            subtitle={mensajeError.includes('seleccionaste') ? `Elegiste ${fruto}, pero la foto parece de otro fruto.` : 'No hay un resultado disponible para esta muestra.'}
+          />
           <section className="card"><h2>Fotografía disponible</h2><Fruta fruto={fruto} src={vistaPrevia ?? undefined} alt="Fotografía disponible para reintentar" /><small>La imagen se conserva en esta vista.</small></section>
-          <section className="card"><h2>No se pudo procesar</h2><div className="notice notice--error"><strong>El análisis no se completó</strong><br />{mensajeError || 'Intenta analizarla de nuevo o revisa que la imagen tenga buena iluminación.'}</div><small>No se muestran porcentajes ni niveles porque no hay un resultado. No se guardó un análisis.</small><button className="button button--primary" disabled={cargando} onClick={() => void analizar()}>Reintentar análisis</button><button className="button button--secondary" onClick={() => irA('captura')}>Volver a revisión</button><button className="button button--secondary" onClick={() => irA('captura')}>Repetir captura</button></section>
+          <section className="card"><h2>No se pudo procesar</h2><div className="notice notice--error"><strong>{mensajeError.includes('seleccionaste') ? 'El fruto no coincide con la selección' : 'El análisis no se completó'}</strong><br />{mensajeError || 'Intenta analizarla de nuevo o revisa que la imagen tenga buena iluminación.'}</div><small>No se muestran porcentajes ni niveles porque no hay un resultado. No se guardó un análisis.</small>{mensajeError.includes('seleccionaste') ? (<><button className="button button--primary" onClick={() => irA('captura')}>Cambiar de fruto</button><button className="button button--secondary" onClick={repetirCaptura}>Repetir captura</button></>) : (<><button className="button button--primary" disabled={cargando} onClick={() => void analizar()}>Reintentar análisis</button><button className="button button--secondary" onClick={() => irA('captura')}>Volver a revisión</button><button className="button button--secondary" onClick={() => irA('captura')}>Repetir captura</button></>)}</section>
         </>
       )}
 
@@ -2072,7 +2347,6 @@ function App() {
       )}
       </div>
 
-      <footer className="app-footer">Proyecto Escala · Análisis con OpenCV o YOLO-seg · Historial en Supabase y copia local en este navegador.</footer>
       </section>
 
       {!esAcceso && (
@@ -2087,10 +2361,42 @@ function App() {
   )
 }
 
+// Filtra por fruto y por rango de fechas (inclusive); las fechas llegan como AAAA-MM-DD
+function filtrarRegistros(registros: Registro[], fruto: 'todos' | Fruto, desde: string, hasta: string) {
+  const inicio = desde ? new Date(`${desde}T00:00:00`).getTime() : 0
+  const fin = hasta ? new Date(`${hasta}T23:59:59.999`).getTime() : Infinity
+  return registros.filter((registro) => (
+    (fruto === 'todos' || registro.fruto === fruto)
+    && (!registro.fechaMs || (registro.fechaMs >= inicio && registro.fechaMs <= fin))
+  ))
+}
+
+function FiltrosRegistros({ fruto, desde, hasta, onFruto, onDesde, onHasta, onLimpiar }: {
+  fruto: 'todos' | Fruto
+  desde: string
+  hasta: string
+  onFruto: (valor: 'todos' | Fruto) => void
+  onDesde: (valor: string) => void
+  onHasta: (valor: string) => void
+  onLimpiar: () => void
+}) {
+  const rangoInvalido = Boolean(desde && hasta && desde > hasta)
+  const hayFiltros = fruto !== 'todos' || Boolean(desde || hasta)
+  return (
+    <>
+      <label>Fecha inicial <input type="date" value={desde} max={hasta || undefined} onChange={(e) => onDesde(e.target.value)} aria-label="Fecha inicial" /></label>
+      <label>Fecha final <input type="date" value={hasta} min={desde || undefined} onChange={(e) => onHasta(e.target.value)} aria-label="Fecha final" /></label>
+      {rangoInvalido && <small className="field-message field-message--error">La fecha inicial no puede ser posterior a la final.</small>}
+      <label>Fruto <select value={fruto} onChange={(e) => onFruto(e.target.value as 'todos' | Fruto)} aria-label="Filtrar por fruto"><option value="todos">Todos los frutos</option><option value="jitomate">Jitomate</option><option value="aguacate">Aguacate</option></select></label>
+      {hayFiltros && <button className="button button--secondary" type="button" onClick={onLimpiar}>Limpiar filtros</button>}
+    </>
+  )
+}
+
 function CampoAcceso({ etiqueta, error, ayuda, children }: {
   etiqueta: string
   error?: string
-  ayuda?: string
+  ayuda?: ReactNode
   children: ReactNode
 }) {
   return (
@@ -2100,6 +2406,41 @@ function CampoAcceso({ etiqueta, error, ayuda, children }: {
       {error ? <span className="field-message field-message--error">{error}</span>
         : ayuda && <span className="field-message">{ayuda}</span>}
     </label>
+  )
+}
+
+// Campo de contraseña con botón para mostrar u ocultar lo escrito
+function InputContrasena({ name, autoComplete, placeholder, onChange }: {
+  name: string
+  autoComplete: string
+  placeholder: string
+  onChange?: (event: ChangeEvent<HTMLInputElement>) => void
+}) {
+  const [visible, setVisible] = useState(false)
+  return (
+    <span className="password-field">
+      <input type={visible ? 'text' : 'password'} name={name} autoComplete={autoComplete} placeholder={placeholder} onChange={onChange} />
+      <button
+        type="button"
+        className="password-toggle"
+        onClick={() => setVisible((actual) => !actual)}
+        aria-label={visible ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+        aria-pressed={visible}
+      >{visible ? 'Ocultar' : 'Mostrar'}</button>
+    </span>
+  )
+}
+
+// Lista de requisitos que se va marcando mientras se escribe
+function RequisitosContrasena({ contrasena }: { contrasena: string }) {
+  return (
+    <span className="password-rules">
+      {requisitosContrasena(contrasena).lista.map((requisito) => (
+        <span key={requisito.texto} className={requisito.ok ? 'password-rule password-rule--ok' : 'password-rule'}>
+          {requisito.ok ? '✓' : '•'} {requisito.texto}
+        </span>
+      ))}
+    </span>
   )
 }
 
@@ -2116,15 +2457,24 @@ function FruitSelector({ fruto, setFruto }: { fruto: Fruto; setFruto: (fruto: Fr
   )
 }
 
+// Las fechas del servidor llegan en ISO con microsegundos; se muestran en hora local y legibles
+function fechaLegible(registro: Registro) {
+  const instante = registro.fechaMs ?? Date.parse(registro.fecha)
+  if (Number.isNaN(instante)) return registro.fecha
+  return new Date(instante).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })
+}
+
 function RecordCard({ registro, onClick, onEdit }: { registro: Registro; onClick: () => void; onEdit?: () => void }) {
   return (
     <article className="card record-card">
       <button className="record-main" onClick={onClick}>
         <Fruta fruto={registro.fruto} src={registro.imagen} alt="" />
-        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {registro.porcentaje.toFixed(2)} % · Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)}</strong><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small>{registro.id}</small><small>{registro.fecha}</small><small className={`level level--${registro.nivel}`}>● {NIVEL_TEXTO[registro.nivel]}</small></span>
+        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)}</strong><span className="record-badges"><span className={`damage-badge damage-badge--${registro.nivel}`}>Daño {registro.porcentaje.toFixed(2)} %</span><span className={`level-pill level-pill--${registro.nivel}`}>{NIVEL_TEXTO[registro.nivel]}</span></span><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small>{registro.id}</small><small>{fechaLegible(registro)}</small></span>
       </button>
-      <button className="button button--secondary" onClick={onClick}>Ver detalle</button>
-      {onEdit && <button className="button button--secondary" onClick={onEdit}>Editar análisis</button>}
+      <div className="record-actions">
+        <button className="button button--detail" onClick={onClick}>Ver detalle</button>
+        {onEdit && <button className="button button--edit" onClick={onEdit}>Editar análisis</button>}
+      </div>
     </article>
   )
 }
