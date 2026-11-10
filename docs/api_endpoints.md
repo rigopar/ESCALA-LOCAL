@@ -12,7 +12,7 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 
 | Estado | Método | Ruta | Entrada | Salida (éxito) | Errores | Req. |
 |---|---|---|---|---|---|---|
-| ✅ Listo | GET | `/api/salud` | — | `200` `{estado, base_datos, analizador, modelo_yolo_listo}` | — (siempre 200; el estado de la BD va en `base_datos`) | RNF-05 |
+| ✅ Listo | GET | `/api/salud` | — | `200` `{estado, base_datos, analizador, modelo_yolo_listo, modelos_yolo}` | — (siempre 200; el estado de la BD va en `base_datos`) | RNF-05 |
 | ✅ Listo | POST | `/api/auth/registro` | JSON `RegistroEntrada` | `201` `UsuarioPublico` (y envía un correo de bienvenida) | `409` correo repetido · `422` datos inválidos | RF-01, RNF-06 |
 | ✅ Listo | POST | `/api/auth/login` | JSON `LoginEntrada` | `200` `TokenSalida` | `401` credenciales incorrectas · `403` cuenta desactivada · `429` bloqueado por intentos · `422` | RF-02, RNF-12 |
 | ✅ Listo | GET | `/api/auth/yo` 🔒 | — | `200` `UsuarioPublico` | `401` sin token, token inválido, expirado o emitido antes de cambiar la contraseña | RF-02 |

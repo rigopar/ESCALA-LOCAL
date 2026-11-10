@@ -93,8 +93,8 @@ class _ModeloSinNada:
 @pytest.fixture
 def con_modelo(monkeypatch):
     def poner(modelo):
-        monkeypatch.setattr(main, "modelo_yolo_disponible", lambda: True)
-        monkeypatch.setattr(main, "cargar_modelo_yolo", lambda: modelo)
+        monkeypatch.setattr(main, "modelo_yolo_disponible", lambda fruto=None: True)
+        monkeypatch.setattr(main, "cargar_modelo_yolo", lambda fruto=None: modelo)
     return poner
 
 
@@ -112,7 +112,7 @@ def test_modo_auto_usa_yolo_cuando_hay_modelo(con_modelo):
 
 
 def test_modo_auto_sin_modelo_usa_opencv(monkeypatch):
-    monkeypatch.setattr(main, "modelo_yolo_disponible", lambda: False)
+    monkeypatch.setattr(main, "modelo_yolo_disponible", lambda fruto=None: False)
     assert main.analizar_auto(foto_fruto(manchas=2))["metodo"] == "opencv"
 
 
@@ -122,10 +122,10 @@ def test_modo_auto_cae_a_opencv_si_yolo_no_detecta_el_fruto(con_modelo):
 
 
 def test_modo_auto_cae_a_opencv_si_el_modelo_no_abre(monkeypatch):
-    def falla():
+    def falla(fruto=None):
         raise HTTPException(503, "No se pudo abrir el modelo")
 
-    monkeypatch.setattr(main, "modelo_yolo_disponible", lambda: True)
+    monkeypatch.setattr(main, "modelo_yolo_disponible", lambda fruto=None: True)
     monkeypatch.setattr(main, "cargar_modelo_yolo", falla)
     assert main.analizar_auto(foto_fruto(manchas=2))["metodo"] == "opencv"
 
@@ -136,3 +136,42 @@ def test_modo_auto_no_oculta_los_errores_de_calidad_de_la_foto(con_modelo):
     with pytest.raises(HTTPException) as error:
         main.analizar_auto(oscura)
     assert error.value.status_code == 422 and "oscura" in error.value.detail
+
+
+def test_cada_fruto_usa_su_modelo_y_si_no_hay_el_general(tmp_path, monkeypatch):
+    monkeypatch.delenv("ESCALA_YOLO_MODEL", raising=False)
+    monkeypatch.setattr(main, "CARPETA_MODELOS", tmp_path)
+    assert main.ruta_modelo_yolo("jitomate") == tmp_path / "jitomate.onnx"  # nada todavía
+    assert not main.modelo_yolo_disponible("jitomate")
+    (tmp_path / "best.onnx").write_bytes(b"x")
+    assert main.ruta_modelo_yolo("jitomate") == tmp_path / "best.onnx"     # modelo general
+    (tmp_path / "jitomate.pt").write_bytes(b"x")
+    assert main.ruta_modelo_yolo("jitomate") == tmp_path / "jitomate.pt"
+    (tmp_path / "jitomate.onnx").write_bytes(b"x")
+    assert main.ruta_modelo_yolo("jitomate") == tmp_path / "jitomate.onnx"  # prefiere .onnx
+    assert main.ruta_modelo_yolo("aguacate") == tmp_path / "best.onnx"      # el otro fruto no se mezcla
+
+
+def test_la_variable_de_entorno_fuerza_un_solo_modelo(tmp_path, monkeypatch):
+    monkeypatch.setenv("ESCALA_YOLO_MODEL", str(tmp_path / "unico.onnx"))
+    assert main.ruta_modelo_yolo("jitomate") == tmp_path / "unico.onnx"
+    assert main.ruta_modelo_yolo("aguacate") == tmp_path / "unico.onnx"
+
+
+def test_el_endpoint_pasa_el_fruto_al_analizador(client, monkeypatch):
+    vistos = []
+
+    def falso(img, fruto=None):
+        vistos.append(fruto)
+        return main.analizar_imagen(img)
+
+    monkeypatch.setattr(main, "ANALIZADOR", "auto")
+    monkeypatch.setattr(main, "analizar_auto", falso)
+    from tests.conftest import archivo, enviar
+    respuesta = enviar(
+        client, "jitomate",
+        [archivo(foto_fruto(manchas=1, semilla=1)), archivo(foto_fruto(manchas=2, semilla=2))],
+    )
+    assert respuesta.status_code == 200, respuesta.text
+    assert vistos == ["jitomate", "jitomate"]
+    assert respuesta.json()["metodo"] == "opencv"  # el falso cae a OpenCV

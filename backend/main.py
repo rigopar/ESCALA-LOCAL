@@ -3,7 +3,7 @@ import hashlib
 import json
 import logging
 import os
-from functools import lru_cache
+from functools import lru_cache, partial
 from importlib import import_module
 from pathlib import Path
 
@@ -63,13 +63,22 @@ log = logging.getLogger("escala.api")
 CARPETA_MODELOS = Path(__file__).parent / "models"
 
 
-def _ruta_modelo_por_defecto() -> Path:
-    """Prefiere el modelo .onnx (ligero, cabe en Vercel) y si no hay usa el .pt."""
-    onnx = CARPETA_MODELOS / "best.onnx"
-    return onnx if onnx.is_file() else CARPETA_MODELOS / "best.pt"
+def ruta_modelo_yolo(fruto: str | None = None) -> Path:
+    """Ruta del modelo de cada fruto (models/jitomate.onnx) o, si no hay, la del general (best.onnx).
+
+    Con ESCALA_YOLO_MODEL se fuerza un solo modelo para todos los frutos. Se prefiere el .onnx
+    (ligero, cabe en Vercel) sobre el .pt.
+    """
+    explicito = os.getenv("ESCALA_YOLO_MODEL")
+    if explicito:
+        return Path(explicito)
+    candidatos = []
+    if fruto:
+        candidatos += [CARPETA_MODELOS / f"{fruto}.onnx", CARPETA_MODELOS / f"{fruto}.pt"]
+    candidatos += [CARPETA_MODELOS / "best.onnx", CARPETA_MODELOS / "best.pt"]
+    return next((c for c in candidatos if c.is_file()), CARPETA_MODELOS / f"{fruto or 'best'}.onnx")
 
 
-RUTA_MODELO_YOLO = Path(os.getenv("ESCALA_YOLO_MODEL") or _ruta_modelo_por_defecto())
 CONFIANZA_YOLO = float(os.getenv("ESCALA_YOLO_CONF", "0.25"))
 
 
@@ -114,22 +123,26 @@ class _ModeloUltralytics:
         ]
 
 
-def modelo_yolo_disponible() -> bool:
-    return RUTA_MODELO_YOLO.is_file()
+def modelo_yolo_disponible(fruto: str | None = None) -> bool:
+    return ruta_modelo_yolo(fruto).is_file()
 
 
-@lru_cache(maxsize=1)
-def cargar_modelo_yolo():
-    if not RUTA_MODELO_YOLO.is_file():
+def cargar_modelo_yolo(fruto: str | None = None):
+    return _abrir_modelo(ruta_modelo_yolo(fruto))
+
+
+@lru_cache(maxsize=4)
+def _abrir_modelo(ruta: Path):
+    if not ruta.is_file():
         raise HTTPException(
             503,
-            f"No hay un modelo YOLO-seg entrenado en {RUTA_MODELO_YOLO}. "
+            f"No hay un modelo YOLO-seg entrenado en {ruta}. "
             "Entrena el modelo o configura ESCALA_YOLO_MODEL.",
         )
 
-    if RUTA_MODELO_YOLO.suffix.lower() == ".onnx":
+    if ruta.suffix.lower() == ".onnx":
         try:
-            return ModeloYoloOnnx(RUTA_MODELO_YOLO)
+            return ModeloYoloOnnx(ruta)
         except Exception as error:
             raise HTTPException(
                 503, f"No se pudo abrir el modelo YOLO-seg (.onnx): {error}"
@@ -144,10 +157,10 @@ def cargar_modelo_yolo():
             ".onnx o instala backend/requirements-yolo.txt en un entorno compatible.",
         ) from error
 
-    return _ModeloUltralytics(clase_yolo(str(RUTA_MODELO_YOLO)))
+    return _ModeloUltralytics(clase_yolo(str(ruta)))
 
 
-def analizar_con_yolo(img: np.ndarray) -> dict:
+def analizar_con_yolo(img: np.ndarray, fruto: str | None = None) -> dict:
     alto, ancho = img.shape[:2]
     escala = min(800 / max(alto, ancho), 1)
     if escala < 1:
@@ -159,7 +172,7 @@ def analizar_con_yolo(img: np.ndarray) -> dict:
     if _nitidez(gris) < UMBRAL_NITIDEZ:
         raise HTTPException(422, "La imagen está desenfocada. Mantenga el celular quieto al tomar la foto.")
 
-    detecciones = cargar_modelo_yolo().predecir(img, CONFIANZA_YOLO)
+    detecciones = cargar_modelo_yolo(fruto).predecir(img, CONFIANZA_YOLO)
     if not detecciones:
         raise SinDeteccionYolo(
             422,
@@ -223,16 +236,16 @@ def analizar_con_yolo(img: np.ndarray) -> dict:
     }
 
 
-def analizar_auto(img: np.ndarray) -> dict:
+def analizar_auto(img: np.ndarray, fruto: str | None = None) -> dict:
     """Usa YOLO-seg si hay modelo y, si no hay o no detecta el fruto, cae a OpenCV.
 
     Así la persona siempre recibe una primera máscara que puede corregir con el pincel.
     Los errores de calidad de la foto (oscura, desenfocada) se siguen mostrando tal cual.
     """
-    if not modelo_yolo_disponible():
+    if not modelo_yolo_disponible(fruto):
         return analizar_imagen(img)
     try:
-        return analizar_con_yolo(img)
+        return analizar_con_yolo(img, fruto)
     except SinDeteccionYolo as error:
         log.info("YOLO-seg no detectó el fruto (%s); se usa OpenCV.", error.detail)
     except HTTPException as error:
@@ -495,7 +508,8 @@ def salud():
         "estado": "ok",
         "base_datos": estado_bd(),
         "analizador": ANALIZADOR,
-        "modelo_yolo_listo": modelo_yolo_disponible(),
+        "modelo_yolo_listo": any(modelo_yolo_disponible(f) for f in sorted(FRUTOS)),
+        "modelos_yolo": {f: modelo_yolo_disponible(f) for f in sorted(FRUTOS)},
     }
 
 
@@ -606,9 +620,9 @@ async def analizar(
     if ANALIZADOR == "opencv":
         funcion_analisis = analizar_imagen
     elif ANALIZADOR == "yolo-seg":
-        funcion_analisis = analizar_con_yolo
+        funcion_analisis = partial(analizar_con_yolo, fruto=fruto)
     elif ANALIZADOR == "auto":
-        funcion_analisis = analizar_auto
+        funcion_analisis = partial(analizar_auto, fruto=fruto)
     else:
         raise HTTPException(
             500,

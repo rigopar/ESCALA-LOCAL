@@ -66,8 +66,10 @@ está en `requirements.txt`. Se exporta una sola vez, con el entorno `.venv-yolo
 yolo export model=backend\runs\segment\fruit-damage\weights\best.pt format=onnx imgsz=640
 ```
 
-Copia el archivo resultante a `backend\models\best.onnx`. La API lo usa antes que un
-`best.pt` si existen los dos. A diferencia de los `.pt`, el `.onnx` **sí se sube a Vercel**
+Copia el archivo resultante a `backend\models\` con el nombre del fruto:
+`aguacate.onnx` o `jitomate.onnx`. Cada fruto usa su propio modelo; si falta, usa
+`best.onnx` (un modelo general) y, si tampoco existe, la API sigue con OpenCV (modo `auto`).
+Entre `.onnx` y `.pt` se prefiere el `.onnx`. A diferencia de los `.pt`, el `.onnx` **sí se sube a Vercel**
 (`.vercelignore` solo deja fuera `models/*.pt`); pesa unos 10 MB con el modelo `n`.
 
 ## 5. Activar YOLO en la API
@@ -92,8 +94,8 @@ python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 En Vercel se agrega la variable con `npx vercel env add ESCALA_ANALYZER production` y el
-valor `auto`. `ESCALA_YOLO_MODEL` (ruta) y `ESCALA_YOLO_CONF` (confianza mínima, 0.25 por
-defecto) son opcionales. `/api/salud` informa el analizador activo y si el modelo existe.
+valor `auto`. `ESCALA_YOLO_MODEL` (ruta de un solo modelo para todos los frutos) y `ESCALA_YOLO_CONF` (confianza mínima, 0.25 por
+defecto) son opcionales. `/api/salud` informa el analizador activo y, en `modelos_yolo`, si hay modelo de cada fruto.
 Reinicia la API (o vuelve a desplegar) después de cambiar estas variables.
 
 Si el modelo es un `.pt`, la API necesita Ultralytics instalado (entorno `.venv-yolo`); no
