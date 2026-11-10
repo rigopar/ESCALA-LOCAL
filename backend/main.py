@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import auth
 import analisis
+import tratamientos
 from clasificacion import clasificar_grado, clasificar_nivel
 from database import estado_bd
 from errores import manejar_validacion
@@ -22,6 +23,7 @@ from errores import manejar_validacion
 app = FastAPI(title="Escala API")
 app.include_router(auth.router)
 app.include_router(analisis.router)
+app.include_router(tratamientos.router)
 app.add_exception_handler(RequestValidationError, manejar_validacion)
 
 # Orígenes permitidos (RIE-17). Por defecto se acepta cualquiera, que es lo que
