@@ -200,6 +200,10 @@ def analizar_con_yolo(img: np.ndarray, fruto: str | None = None) -> dict:
 
     _, _, mascara_mayor = max(candidatos_fruto, key=lambda candidato: candidato[0])
     mascara_fruto[mascara_mayor] = 255
+    # El modelo a veces deja huecos justo donde está la mancha (la tomó como "no fruto"):
+    # se rellenan para que el daño no se recorte ahí y el pincel pueda pintar en esa zona.
+    contornos_fruto, _ = cv2.findContours(mascara_fruto, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    cv2.drawContours(mascara_fruto, contornos_fruto, -1, 255, cv2.FILLED)
     candidatos_danio[mascara_fruto == 0] = 0
     area_total = cv2.countNonZero(mascara_fruto)
     if area_total == 0:

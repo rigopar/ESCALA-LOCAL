@@ -175,3 +175,22 @@ def test_el_endpoint_pasa_el_fruto_al_analizador(client, monkeypatch):
     assert respuesta.status_code == 200, respuesta.text
     assert vistos == ["jitomate", "jitomate"]
     assert respuesta.json()["metodo"] == "opencv"  # el falso cae a OpenCV
+
+
+class _ModeloConHueco:
+    """El fruto sale con un hueco donde está la mancha (como pasa con el jitomate)."""
+
+    def predecir(self, img, confianza):
+        alto, ancho = img.shape[:2]
+        fruto = np.zeros((alto, ancho), bool)
+        fruto[alto // 4: 3 * alto // 4, ancho // 4: 3 * ancho // 4] = True
+        mancha = np.zeros_like(fruto)
+        mancha[alto * 2 // 5: alto // 2, ancho * 2 // 5: ancho // 2] = True
+        fruto[mancha] = False  # hueco justo en la mancha
+        return [yolo_onnx.Deteccion(0, 0.95, fruto), yolo_onnx.Deteccion(1, 0.8, mancha)]
+
+
+def test_el_hueco_del_fruto_sobre_la_mancha_se_rellena(con_modelo):
+    con_modelo(_ModeloConHueco())
+    resultado = main.analizar_con_yolo(foto_fruto(manchas=2))
+    assert resultado["porcentaje"] > 0  # sin rellenar, la mancha se recortaba por completo
