@@ -219,3 +219,22 @@ def test_si_ninguno_ve_danio_se_queda_el_resultado_de_yolo(con_modelo, monkeypat
     con_modelo(_ModeloSinDanio())
     monkeypatch.setattr(main, "analizar_imagen", lambda img: {"porcentaje": 0.0, "metodo": "opencv"})
     assert main.analizar_auto(foto_fruto(manchas=0))["metodo"] == "yolo-seg"
+
+
+class _ModeloConAro:
+    """La mancha sale como aro: el centro (el moho) queda vacío."""
+
+    def predecir(self, img, confianza):
+        alto, ancho = img.shape[:2]
+        fruto = np.zeros((alto, ancho), bool)
+        fruto[alto // 4: 3 * alto // 4, ancho // 4: 3 * ancho // 4] = True
+        aro = np.zeros_like(fruto)
+        aro[alto * 3 // 8: alto * 5 // 8, ancho * 3 // 8: ancho * 5 // 8] = True
+        aro[alto * 7 // 16: alto * 9 // 16, ancho * 7 // 16: ancho * 9 // 16] = False
+        return [yolo_onnx.Deteccion(0, 0.95, fruto), yolo_onnx.Deteccion(1, 0.8, aro)]
+
+
+def test_una_mancha_en_forma_de_aro_se_rellena(con_modelo):
+    con_modelo(_ModeloConAro())
+    # aro lleno = 1/16 del área de la foto; el fruto = 1/4 -> 25 %; con el hueco serían ~18.75 %
+    assert main.analizar_con_yolo(foto_fruto(manchas=2))["porcentaje"] == pytest.approx(25.0, abs=1.0)

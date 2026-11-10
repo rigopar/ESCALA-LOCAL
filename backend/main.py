@@ -190,7 +190,10 @@ def analizar_con_yolo(img: np.ndarray, fruto: str | None = None) -> dict:
             area = int(np.count_nonzero(deteccion.mascara))
             candidatos_fruto.append((area, deteccion.confianza, deteccion.mascara))
         elif deteccion.clase == 1:
-            candidatos_danio[deteccion.mascara] = 255
+            # una mancha con anillo (moho con centro claro) sale a veces como aro: se rellena
+            mancha = deteccion.mascara.astype(np.uint8) * 255
+            contornos_mancha, _ = cv2.findContours(mancha, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            cv2.drawContours(candidatos_danio, contornos_mancha, -1, 255, cv2.FILLED)
 
     if not candidatos_fruto:
         raise SinDeteccionYolo(
