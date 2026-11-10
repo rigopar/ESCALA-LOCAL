@@ -194,3 +194,28 @@ def test_el_hueco_del_fruto_sobre_la_mancha_se_rellena(con_modelo):
     con_modelo(_ModeloConHueco())
     resultado = main.analizar_con_yolo(foto_fruto(manchas=2))
     assert resultado["porcentaje"] > 0  # sin rellenar, la mancha se recortaba por completo
+
+
+class _ModeloSinDanio:
+    def predecir(self, img, confianza):
+        alto, ancho = img.shape[:2]
+        fruto = np.zeros((alto, ancho), bool)
+        fruto[alto // 4: 3 * alto // 4, ancho // 4: 3 * ancho // 4] = True
+        return [yolo_onnx.Deteccion(0, 0.95, fruto)]
+
+
+def test_si_yolo_no_ve_danio_pero_opencv_si_se_usa_opencv(con_modelo):
+    con_modelo(_ModeloSinDanio())
+    foto = foto_fruto(manchas=3)
+    esperado = main.analizar_imagen(foto)["porcentaje"]
+    resultado = main.analizar_auto(foto)
+    if esperado > 0:
+        assert resultado["metodo"] == "opencv"
+    else:  # pragma: no cover - la foto de prueba siempre trae manchas
+        assert resultado["metodo"] == "yolo-seg"
+
+
+def test_si_ninguno_ve_danio_se_queda_el_resultado_de_yolo(con_modelo, monkeypatch):
+    con_modelo(_ModeloSinDanio())
+    monkeypatch.setattr(main, "analizar_imagen", lambda img: {"porcentaje": 0.0, "metodo": "opencv"})
+    assert main.analizar_auto(foto_fruto(manchas=0))["metodo"] == "yolo-seg"

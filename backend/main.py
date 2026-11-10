@@ -249,7 +249,18 @@ def analizar_auto(img: np.ndarray, fruto: str | None = None) -> dict:
     if not modelo_yolo_disponible(fruto):
         return analizar_imagen(img)
     try:
-        return analizar_con_yolo(img, fruto)
+        resultado = analizar_con_yolo(img, fruto)
+        if resultado["porcentaje"] == 0:
+            # El modelo vio el fruto pero ningún daño. Con pocas fotos de entrenamiento se le
+            # escapan manchas, así que se pide una segunda opinión a OpenCV y se usa si encuentra algo.
+            try:
+                respaldo = analizar_imagen(img)
+            except HTTPException:
+                return resultado
+            if respaldo["porcentaje"] > 0:
+                log.info("YOLO-seg no vio daño y OpenCV sí (%.2f %%); se usa OpenCV.", respaldo["porcentaje"])
+                return respaldo
+        return resultado
     except SinDeteccionYolo as error:
         log.info("YOLO-seg no detectó el fruto (%s); se usa OpenCV.", error.detail)
     except HTTPException as error:
