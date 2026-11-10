@@ -56,31 +56,48 @@ backend\runs\segment\fruit-damage\weights\best.pt
 
 Cópialos a `backend\models\best.pt`. Ese archivo de pesos no se incluye en Git.
 
-## 4. Activar YOLO en la API
+## 4. Exportar el modelo a ONNX (para Vercel)
 
-En una terminal separada, activa el entorno `.venv-yolo` con las dependencias
-del backend y Ultralytics/PyTorch. Desde la raíz del repositorio:
+PyTorch y Ultralytics pesan cientos de MB y no caben en una función de Vercel. Por eso
+la API puede correr el modelo en formato **ONNX** con `onnxruntime`, que es ligero y ya
+está en `requirements.txt`. Se exporta una sola vez, con el entorno `.venv-yolo`:
+
+```powershell
+yolo export model=backend\runs\segment\fruit-damage\weights\best.pt format=onnx imgsz=640
+```
+
+Copia el archivo resultante a `backend\models\best.onnx`. La API lo usa antes que un
+`best.pt` si existen los dos. A diferencia de los `.pt`, el `.onnx` **sí se sube a Vercel**
+(`.vercelignore` solo deja fuera `models/*.pt`); pesa unos 10 MB con el modelo `n`.
+
+## 5. Activar YOLO en la API
+
+`ESCALA_ANALYZER` acepta tres valores:
+
+| Valor | Qué hace |
+|---|---|
+| `opencv` | Solo el algoritmo de color (el valor por defecto). |
+| `yolo-seg` | Solo YOLO-seg. Si falta el modelo o no detecta el fruto, la API devuelve un error claro. |
+| `auto` | Usa YOLO-seg si hay modelo. Si no hay modelo, no abre o no detecta el fruto, cae a OpenCV. **Es el valor recomendado**, porque siempre entrega una primera máscara que la persona puede corregir con el pincel. |
+
+En `auto`, los errores de calidad de la foto (muy oscura o desenfocada) se muestran igual
+que siempre, y el campo `metodo` del resultado dice qué analizador produjo la máscara.
+
+Para probarlo en local, desde la raíz del repositorio:
 
 ```powershell
 Set-Location backend
-$env:ESCALA_ANALYZER = "yolo-seg"
-$env:ESCALA_YOLO_MODEL = "$PWD\models\best.pt"
+$env:ESCALA_ANALYZER = "auto"
 python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-La ruta `ESCALA_YOLO_MODEL` puede omitirse si los pesos están en
-`backend\models\best.pt`. El endpoint `/api/salud` informa el analizador activo
-y si existe el archivo de pesos. Si YOLO está seleccionado y falta el modelo o
-la librería, la API devuelve un error explícito; no cambia silenciosamente al
-algoritmo OpenCV.
+En Vercel se agrega la variable con `npx vercel env add ESCALA_ANALYZER production` y el
+valor `auto`. `ESCALA_YOLO_MODEL` (ruta) y `ESCALA_YOLO_CONF` (confianza mínima, 0.25 por
+defecto) son opcionales. `/api/salud` informa el analizador activo y si el modelo existe.
+Reinicia la API (o vuelve a desplegar) después de cambiar estas variables.
 
-Para volver al analizador previo:
-
-```powershell
-$env:ESCALA_ANALYZER = "opencv"
-```
-
-Reinicia la API después de cambiar estas variables.
+Si el modelo es un `.pt`, la API necesita Ultralytics instalado (entorno `.venv-yolo`); no
+funciona en Vercel.
 
 ## Validación y limitaciones
 

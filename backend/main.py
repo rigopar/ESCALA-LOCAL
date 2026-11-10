@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import json
+import logging
 import os
 from functools import lru_cache
 from importlib import import_module
@@ -18,6 +19,7 @@ import analisis
 import tratamientos
 from clasificacion import clasificar_grado, clasificar_nivel
 from database import estado_bd
+from yolo_onnx import Deteccion, ModeloYoloOnnx
 from errores import manejar_validacion
 
 app = FastAPI(title="Escala API")
@@ -57,12 +59,17 @@ MIMES_IMAGEN = {
 FRUTOS = {"jitomate", "aguacate"}
 TIPOS_TEJIDO = {"exterior", "cascara", "pulpa"}
 ANALIZADOR = os.getenv("ESCALA_ANALYZER", "opencv").strip().lower()
-RUTA_MODELO_YOLO = Path(
-    os.getenv(
-        "ESCALA_YOLO_MODEL",
-        str(Path(__file__).parent / "models" / "best.pt"),
-    )
-)
+log = logging.getLogger("escala.api")
+CARPETA_MODELOS = Path(__file__).parent / "models"
+
+
+def _ruta_modelo_por_defecto() -> Path:
+    """Prefiere el modelo .onnx (ligero, cabe en Vercel) y si no hay usa el .pt."""
+    onnx = CARPETA_MODELOS / "best.onnx"
+    return onnx if onnx.is_file() else CARPETA_MODELOS / "best.pt"
+
+
+RUTA_MODELO_YOLO = Path(os.getenv("ESCALA_YOLO_MODEL") or _ruta_modelo_por_defecto())
 CONFIANZA_YOLO = float(os.getenv("ESCALA_YOLO_CONF", "0.25"))
 
 
@@ -78,6 +85,39 @@ def _imagen_data_url(imagen: np.ndarray) -> str:
     return "data:image/png;base64," + base64.b64encode(png).decode()
 
 
+class SinDeteccionYolo(HTTPException):
+    """YOLO corrió bien pero no encontró el fruto; el modo auto cae a OpenCV."""
+
+
+class _ModeloUltralytics:
+    def __init__(self, modelo):
+        self.modelo = modelo
+
+    def predecir(self, img: np.ndarray, confianza: float) -> list[Deteccion]:
+        prediccion = self.modelo.predict(source=img, imgsz=640, conf=confianza, verbose=False)[0]
+        if prediccion.masks is None or prediccion.boxes is None:
+            return []
+        mascaras = prediccion.masks.data.cpu().numpy()
+        clases = prediccion.boxes.cls.cpu().numpy().astype(int)
+        confianzas = prediccion.boxes.conf.cpu().numpy()
+        return [
+            Deteccion(
+                int(clase),
+                float(conf),
+                cv2.resize(
+                    mascara.astype(np.float32),
+                    (img.shape[1], img.shape[0]),
+                    interpolation=cv2.INTER_NEAREST,
+                ) >= 0.5,
+            )
+            for mascara, clase, conf in zip(mascaras, clases, confianzas)
+        ]
+
+
+def modelo_yolo_disponible() -> bool:
+    return RUTA_MODELO_YOLO.is_file()
+
+
 @lru_cache(maxsize=1)
 def cargar_modelo_yolo():
     if not RUTA_MODELO_YOLO.is_file():
@@ -87,16 +127,24 @@ def cargar_modelo_yolo():
             "Entrena el modelo o configura ESCALA_YOLO_MODEL.",
         )
 
+    if RUTA_MODELO_YOLO.suffix.lower() == ".onnx":
+        try:
+            return ModeloYoloOnnx(RUTA_MODELO_YOLO)
+        except Exception as error:
+            raise HTTPException(
+                503, f"No se pudo abrir el modelo YOLO-seg (.onnx): {error}"
+            ) from error
+
     try:
-            clase_yolo = import_module("ultralytics").YOLO
+        clase_yolo = import_module("ultralytics").YOLO
     except ImportError as error:
         raise HTTPException(
             503,
-            "YOLO-seg está seleccionado pero Ultralytics no está instalado. "
-            "Instala backend/requirements-yolo.txt en un entorno compatible.",
+            "El modelo es un .pt y Ultralytics no está instalado. Exporta el modelo a "
+            ".onnx o instala backend/requirements-yolo.txt en un entorno compatible.",
         ) from error
 
-    return clase_yolo(str(RUTA_MODELO_YOLO))
+    return _ModeloUltralytics(clase_yolo(str(RUTA_MODELO_YOLO)))
 
 
 def analizar_con_yolo(img: np.ndarray) -> dict:
@@ -111,41 +159,28 @@ def analizar_con_yolo(img: np.ndarray) -> dict:
     if _nitidez(gris) < UMBRAL_NITIDEZ:
         raise HTTPException(422, "La imagen está desenfocada. Mantenga el celular quieto al tomar la foto.")
 
-    prediccion = cargar_modelo_yolo().predict(
-        source=img,
-        imgsz=640,
-        conf=CONFIANZA_YOLO,
-        verbose=False,
-    )[0]
-    if prediccion.masks is None or prediccion.boxes is None:
-        raise HTTPException(
+    detecciones = cargar_modelo_yolo().predecir(img, CONFIANZA_YOLO)
+    if not detecciones:
+        raise SinDeteccionYolo(
             422,
             "YOLO-seg no detectó máscaras. Revisa la imagen o entrena el modelo con más ejemplos.",
         )
 
-    mascaras = prediccion.masks.data.cpu().numpy()
-    clases = prediccion.boxes.cls.cpu().numpy().astype(int)
-    confianzas = prediccion.boxes.conf.cpu().numpy()
     mascara_fruto = np.zeros(img.shape[:2], dtype=np.uint8)
     candidatos_fruto: list[tuple[int, float, np.ndarray]] = []
     candidatos_danio = np.zeros_like(mascara_fruto)
 
-    for mascara, clase, confianza in zip(mascaras, clases, confianzas):
-        if confianza < CONFIANZA_YOLO:
+    for deteccion in detecciones:
+        if deteccion.confianza < CONFIANZA_YOLO:
             continue
-        mascara_redimensionada = cv2.resize(
-            mascara.astype(np.float32),
-            (img.shape[1], img.shape[0]),
-            interpolation=cv2.INTER_NEAREST,
-        ) >= 0.5
-        if clase == 0:
-            area = int(np.count_nonzero(mascara_redimensionada))
-            candidatos_fruto.append((area, float(confianza), mascara_redimensionada))
-        elif clase == 1:
-            candidatos_danio[mascara_redimensionada] = 255
+        if deteccion.clase == 0:
+            area = int(np.count_nonzero(deteccion.mascara))
+            candidatos_fruto.append((area, deteccion.confianza, deteccion.mascara))
+        elif deteccion.clase == 1:
+            candidatos_danio[deteccion.mascara] = 255
 
     if not candidatos_fruto:
-        raise HTTPException(
+        raise SinDeteccionYolo(
             422,
             "YOLO-seg no detectó el fruto. Verifica la fotografía y las anotaciones de entrenamiento.",
         )
@@ -186,6 +221,25 @@ def analizar_con_yolo(img: np.ndarray) -> dict:
         "imagen_resaltada": "data:image/png;base64," + base64.b64encode(png).decode(),
         "metodo": "yolo-seg",
     }
+
+
+def analizar_auto(img: np.ndarray) -> dict:
+    """Usa YOLO-seg si hay modelo y, si no hay o no detecta el fruto, cae a OpenCV.
+
+    Así la persona siempre recibe una primera máscara que puede corregir con el pincel.
+    Los errores de calidad de la foto (oscura, desenfocada) se siguen mostrando tal cual.
+    """
+    if not modelo_yolo_disponible():
+        return analizar_imagen(img)
+    try:
+        return analizar_con_yolo(img)
+    except SinDeteccionYolo as error:
+        log.info("YOLO-seg no detectó el fruto (%s); se usa OpenCV.", error.detail)
+    except HTTPException as error:
+        if error.status_code != 503:
+            raise
+        log.warning("YOLO-seg no está disponible (%s); se usa OpenCV.", error.detail)
+    return analizar_imagen(img)
 
 
 def verificar_fruto_coincide(img: np.ndarray, fruto: str, numero_vista: int) -> None:
@@ -441,7 +495,7 @@ def salud():
         "estado": "ok",
         "base_datos": estado_bd(),
         "analizador": ANALIZADOR,
-        "modelo_yolo_listo": RUTA_MODELO_YOLO.is_file(),
+        "modelo_yolo_listo": modelo_yolo_disponible(),
     }
 
 
@@ -553,10 +607,12 @@ async def analizar(
         funcion_analisis = analizar_imagen
     elif ANALIZADOR == "yolo-seg":
         funcion_analisis = analizar_con_yolo
+    elif ANALIZADOR == "auto":
+        funcion_analisis = analizar_auto
     else:
         raise HTTPException(
             500,
-            "ESCALA_ANALYZER debe ser 'opencv' o 'yolo-seg'.",
+            "ESCALA_ANALYZER debe ser 'opencv', 'yolo-seg' o 'auto'.",
         )
 
     def analizar_vistas() -> list[dict]:
@@ -640,5 +696,5 @@ async def analizar(
         "vistas_contadas": vistas_contadas,
         "vistas": vistas,
         "imagen_resaltada": vistas[0]["imagen_resaltada"],
-        "metodo": "yolo-seg" if ANALIZADOR == "yolo-seg" else "opencv",
+        "metodo": "yolo-seg" if all(v.get("metodo") == "yolo-seg" for v in vistas) else "opencv",
     }

@@ -8,3 +8,4 @@ psycopg[binary]==3.2.*
 python-dotenv==1.0.*
 bcrypt==5.0.*
 PyJWT==2.15.*
+onnxruntime>=1.20,<2
