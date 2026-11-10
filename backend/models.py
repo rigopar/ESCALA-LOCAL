@@ -65,18 +65,42 @@ class Usuario(Base):
 Index("ux_usuarios_correo_lower", func.lower(Usuario.correo), unique=True)
 
 
+class Tratamiento(Base):
+    __tablename__ = "tratamientos"
+
+    id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(100))
+    analisis: Mapped[list["Analisis"]] = relationship(back_populates="tratamiento")
+
+
+Index("ux_tratamientos_nombre_lower", func.lower(Tratamiento.nombre), unique=True)
+
+
 class Analisis(Base):
     __tablename__ = "analisis"
     __table_args__ = (
         CheckConstraint(f"tipo_fruto IN ({_lista_sql(FRUTOS)})", name="ck_analisis_tipo_fruto"),
         CheckConstraint(f"nivel IN ({_lista_sql(NIVELES)})", name="ck_analisis_nivel"),
         CheckConstraint("porcentaje_danio BETWEEN 0 AND 100", name="ck_analisis_porcentaje"),
+        CheckConstraint(
+            "temperatura_c IS NULL OR temperatura_c >= -273.15",
+            name="ck_analisis_temperatura_c",
+        ),
+        CheckConstraint(
+            "dias_almacenamiento IS NULL OR dias_almacenamiento >= 0",
+            name="ck_analisis_dias_almacenamiento",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
     usuario_id: Mapped[int] = mapped_column(
         ForeignKey("usuarios.id", ondelete="CASCADE")
     )
+    tratamiento_id: Mapped[int | None] = mapped_column(
+        ForeignKey("tratamientos.id", ondelete="RESTRICT")
+    )
+    temperatura_c: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    dias_almacenamiento: Mapped[int | None] = mapped_column(Integer)
     tipo_fruto: Mapped[str] = mapped_column(String(20))
     porcentaje_danio: Mapped[Decimal] = mapped_column(Numeric(5, 2))
     nivel: Mapped[str] = mapped_column(String(20))
@@ -89,6 +113,7 @@ class Analisis(Base):
     )
 
     usuario: Mapped["Usuario"] = relationship(back_populates="analisis")
+    tratamiento: Mapped["Tratamiento | None"] = relationship(back_populates="analisis")
     detalle: Mapped["AnalisisDetalle | None"] = relationship(
         back_populates="analisis", cascade="all, delete-orphan", uselist=False
     )

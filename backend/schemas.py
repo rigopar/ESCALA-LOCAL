@@ -49,6 +49,10 @@ class RegistroEntrada(BaseModel):
     _contrasena = field_validator("contrasena")(validar_contrasena_nueva)
 
 
+class TratamientoEntrada(BaseModel):
+    nombre: Nombre
+
+
 class RecuperarEntrada(BaseModel):
     correo: Correo = Field(examples=["ana@ejemplo.com"])
 

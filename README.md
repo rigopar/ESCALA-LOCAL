@@ -43,6 +43,12 @@ local por usuario para consulta inmediata. El backend firma enlaces de lectura
 de corta duración y valida el propietario del análisis. La extensión aditiva
 del esquema está en [backend/storage_analysis.sql](backend/storage_analysis.sql);
 no altera las tablas existentes `usuarios`, `analisis` ni `tokens_recuperacion`.
+Para una base ya existente, ejecuta también
+[backend/migracion_tratamientos_metadatos.sql](backend/migracion_tratamientos_metadatos.sql)
+en el SQL Editor de Supabase. Las instalaciones nuevas incluyen las tablas y
+columnas en [backend/schema.sql](backend/schema.sql). Cada análisis nuevo requiere
+un tratamiento, la temperatura de la foto en °C y los días de almacenamiento;
+las opciones de tratamiento son compartidas y se administran desde la interfaz.
 La medición física solo está disponible cuando se proporciona una referencia
 con longitud conocida y su medida en píxeles. Las dos vistas son una estimación
 de superficie visible; confirma que muestran lados complementarios para evitar

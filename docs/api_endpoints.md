@@ -20,11 +20,13 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ✅ Listo | POST | `/api/auth/restablecer` | JSON `{token, contrasena}` | `200` `{detail}` | `400` enlace inválido, usado o vencido · `422` contraseña inválida | RF-03 |
 | ✅ Listo | POST | `/api/auth/verificar` | JSON `{token}` | `200` `{detail}` (repetirlo no hace daño) | `400` enlace inválido o vencido | RF-01 |
 | ✅ Listo | POST | `/api/auth/reenviar-verificacion` | JSON `{correo}` | `202` `{detail}` (misma respuesta exista o no la cuenta) | `422` correo inválido | RF-01 |
+| ✅ Listo | GET | `/api/tratamientos` 🔒 | — | `200` lista compartida `{id,nombre}` | `401` | — |
+| ✅ Listo | POST | `/api/tratamientos` 🔒 | JSON `{nombre}` | `201` tratamiento creado `{id,nombre}` | `401` · `409` nombre duplicado · `422` nombre vacío o mayor a 100 caracteres | — |
 | ✅ Listo | POST | `/api/analizar` | multipart: `fruto`, `tipo_tejido`, 1 archivo `imagenes` para aguacate/pulpa o 2 para jitomate y aguacate/cáscara (JPG/PNG/WEBP, máx. 10 MB c/u); opcional `calibraciones_json` con `{cm,px}` por foto | `200` porcentaje, grado, áreas en píxeles y (si todas las vistas contadas están calibradas) cm², tamaño estimado, escala por vista, máscaras y método | `400` fruto/tejido/cantidad/calibración/formato inválidos · `413` archivo > 10 MB · `422` imagen oscura, borrosa o sin fruto · `503` modelo YOLO-seg no disponible | RF-06, RF-09, RF-12 |
 | ✅ Listo | GET | `/api/analisis` 🔒 | query `pagina`, `por_pagina` | `200` `{elementos, total, pagina}` con resúmenes del usuario actual (sin firmar imágenes hasta abrir un análisis) | `401` | RF-17 |
 | ✅ Listo | GET | `/api/analisis/{id}` 🔒 | — | `200` análisis y enlaces firmados temporales de su usuario | `401` · `404` no existe o es de otro usuario | RF-17 |
-| ✅ Listo | POST | `/api/analisis` 🔒 | multipart `fruto`, `tipo_tejido`, `resultado_json` (máx. 40 MiB), `imagenes` (máx. 10 MiB c/u) | `201` análisis guardado con metadatos e imágenes privadas | `400`/`413`/`422` validación · `401` · `503` Storage no configurado | RF-15 |
-| ✅ Listo | PATCH | `/api/analisis/{id}` 🔒 | multipart igual a POST | `200` resultado actualizado; sustituye de forma segura fotos y máscaras anteriores | `401` · `404` · `400`/`413`/`422` · `503` Storage | RF-16 |
+| ✅ Listo | POST | `/api/analisis` 🔒 | multipart `fruto`, `tipo_tejido`, `resultado_json`, `tratamiento_id`, `temperatura_c`, `dias_almacenamiento` e `imagenes` (máx. 10 MiB c/u) | `201` análisis y metadatos guardados con imágenes privadas | `400`/`413`/`422` validación · `401` · `503` Storage no configurado | RF-15 |
+| ✅ Listo | PATCH | `/api/analisis/{id}` 🔒 | multipart igual a POST | `200` análisis actualizado; sustituye de forma segura fotos y máscaras anteriores | `401` · `404` · `400`/`413`/`422` · `503` Storage | RF-16 |
 | ✅ Listo | DELETE | `/api/analisis/{id}` 🔒 | — | `204`; elimina registro y objetos privados asociados | `401` · `404` · `503` Storage | RF-17 |
 
 `/api/analizar` acepta también el campo antiguo `imagen` por compatibilidad.
@@ -43,6 +45,11 @@ si todas las vistas contadas tienen calibración. La referencia debe estar en el
 mismo plano visible que el fruto; una distancia aproximada de cámara, por sí
 sola, no determina una escala física. Las escalas por vista se conservan como
 objetos JSON privados en Storage, sin modificar el esquema de la base de datos.
+`tratamiento_id` referencia el catálogo global de tratamientos; `temperatura_c`
+acepta °C con decimales (desde −273.15) y `dias_almacenamiento` un entero no
+negativo. Las tres columnas son nulas únicamente para conservar análisis
+históricos creados antes de esta funcionalidad. Para actualizar una base
+existente, ejecuta `backend/migracion_tratamientos_metadatos.sql` en Supabase.
 El porcentaje se calcula dentro del contorno de cada fruto y promedia las
 proporciones de daño de las vistas contadas; con dos vistas, cada una aporta
 el 50 % aunque las máscaras tengan tamaños distintos. El área total y la dañada

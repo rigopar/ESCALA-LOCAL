@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from clasificacion import clasificar_grado, clasificar_nivel
 from database import get_db
-from models import Analisis, AnalisisDetalle, AnalisisVista, Usuario
+from models import Analisis, AnalisisDetalle, AnalisisVista, Tratamiento, Usuario
 from seguridad import get_usuario_actual
 from storage import (
     crear_url_firmada,
@@ -500,6 +500,10 @@ async def _serializar(
         "ownerId": usuario_id,
         "fruto": registro.tipo_fruto,
         "porcentaje": float(registro.porcentaje_danio),
+        "tratamientoId": registro.tratamiento_id,
+        "tratamientoNombre": registro.tratamiento.nombre if registro.tratamiento else None,
+        "temperaturaC": float(registro.temperatura_c) if registro.temperatura_c is not None else None,
+        "diasAlmacenamiento": registro.dias_almacenamiento,
         "nivel": registro.nivel,
         "grado": detalle.grado if detalle else None,
         "tipoTejido": detalle.tipo_tejido if detalle else None,
@@ -527,8 +531,14 @@ async def _persistir(
     tipo_tejido: str,
     archivos: list[UploadFile],
     resultado_json: str,
+    tratamiento_id: int,
+    temperatura_c: float,
+    dias_almacenamiento: int,
     registro_id: int | None = None,
 ) -> dict:
+    tratamiento = db.get(Tratamiento, tratamiento_id)
+    if tratamiento is None:
+        raise HTTPException(422, "Selecciona un tratamiento válido.")
     archivos_leidos = await _leer_archivos(archivos)
     resultado, vistas_datos = _validar_resultado(
         resultado_json, fruto, tipo_tejido, archivos_leidos
@@ -537,7 +547,11 @@ async def _persistir(
         registro = db.scalar(
             select(Analisis)
             .where(Analisis.id == registro_id, Analisis.usuario_id == usuario.id)
-            .options(selectinload(Analisis.detalle), selectinload(Analisis.vistas))
+            .options(
+                selectinload(Analisis.detalle),
+                selectinload(Analisis.vistas),
+                selectinload(Analisis.tratamiento),
+            )
         )
         if registro is None:
             raise HTTPException(404, "El análisis no existe.")
@@ -551,6 +565,9 @@ async def _persistir(
         if registro is None:
             registro = Analisis(
                 usuario_id=usuario.id,
+                tratamiento_id=tratamiento.id,
+                temperatura_c=temperatura_c,
+                dias_almacenamiento=dias_almacenamiento,
                 tipo_fruto=fruto,
                 porcentaje_danio=resultado["porcentaje"],
                 nivel=resultado["nivel"],
@@ -559,6 +576,9 @@ async def _persistir(
             db.flush()
         else:
             registro.tipo_fruto = fruto
+            registro.tratamiento_id = tratamiento.id
+            registro.temperatura_c = temperatura_c
+            registro.dias_almacenamiento = dias_almacenamiento
             registro.porcentaje_danio = resultado["porcentaje"]
             registro.nivel = resultado["nivel"]
             db.query(AnalisisVista).filter(AnalisisVista.analisis_id == registro.id).delete()
@@ -584,7 +604,11 @@ async def _persistir(
     registro = db.scalar(
         select(Analisis)
         .where(Analisis.id == registro.id)
-        .options(selectinload(Analisis.detalle), selectinload(Analisis.vistas))
+        .options(
+            selectinload(Analisis.detalle),
+            selectinload(Analisis.vistas),
+            selectinload(Analisis.tratamiento),
+        )
     )
     return await _serializar(registro, usuario.id)
 
@@ -598,15 +622,31 @@ async def _persistir_desde_formulario(
 ) -> dict:
     async with request.form(
         max_files=2,
-        max_fields=3,
+        max_fields=6,
         max_part_size=MAX_JSON_BYTES,
     ) as formulario:
         campos: dict[str, str] = {}
-        for nombre in ("fruto", "tipo_tejido", "resultado_json"):
+        for nombre in (
+            "fruto", "tipo_tejido", "resultado_json", "tratamiento_id",
+            "temperatura_c", "dias_almacenamiento",
+        ):
             valores = formulario.getlist(nombre)
             if len(valores) != 1 or not isinstance(valores[0], str):
                 raise HTTPException(400, f"El campo '{nombre}' falta o está repetido.")
             campos[nombre] = valores[0]
+
+        try:
+            tratamiento_id = int(campos["tratamiento_id"])
+            temperatura_c = float(campos["temperatura_c"])
+            dias_almacenamiento = int(campos["dias_almacenamiento"])
+        except ValueError as error:
+            raise HTTPException(422, "Tratamiento, temperatura y días de almacenamiento deben ser válidos.") from error
+        if tratamiento_id <= 0:
+            raise HTTPException(422, "Selecciona un tratamiento válido.")
+        if not math.isfinite(temperatura_c) or temperatura_c < -273.15 or temperatura_c > 9999.99:
+            raise HTTPException(422, "La temperatura debe estar entre -273.15 °C y 9999.99 °C.")
+        if dias_almacenamiento < 0 or dias_almacenamiento > 2_147_483_647:
+            raise HTTPException(422, "Los días de almacenamiento deben ser un entero no negativo.")
 
         archivos = formulario.getlist("imagenes")
         if any(not isinstance(archivo, UploadFile) for archivo in archivos):
@@ -619,6 +659,9 @@ async def _persistir_desde_formulario(
             tipo_tejido=campos["tipo_tejido"],
             archivos=archivos,
             resultado_json=campos["resultado_json"],
+            tratamiento_id=tratamiento_id,
+            temperatura_c=temperatura_c,
+            dias_almacenamiento=dias_almacenamiento,
             registro_id=registro_id,
         )
 
@@ -637,7 +680,11 @@ async def listar_analisis(
         .order_by(Analisis.fecha.desc(), Analisis.id.desc())
         .offset((pagina - 1) * por_pagina)
         .limit(por_pagina)
-        .options(selectinload(Analisis.detalle), selectinload(Analisis.vistas))
+        .options(
+            selectinload(Analisis.detalle),
+            selectinload(Analisis.vistas),
+            selectinload(Analisis.tratamiento),
+        )
     ).all()
     # Un solo lote de enlaces para toda la página; si Storage falla, la lista sale sin miniaturas
     primeras = {}
@@ -672,7 +719,11 @@ async def obtener_analisis(
     registro = db.scalar(
         select(Analisis)
         .where(Analisis.id == analisis_id, Analisis.usuario_id == usuario.id)
-        .options(selectinload(Analisis.detalle), selectinload(Analisis.vistas))
+        .options(
+            selectinload(Analisis.detalle),
+            selectinload(Analisis.vistas),
+            selectinload(Analisis.tratamiento),
+        )
     )
     if registro is None:
         raise HTTPException(404, "El análisis no existe.")

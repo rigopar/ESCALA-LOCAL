@@ -22,6 +22,7 @@ type Vista =
   | 'resultado'
   | 'guardado'
   | 'historial'
+  | 'tratamientos'
   | 'detalle'
   | 'estadisticas'
   | 'camara-denegada'
@@ -54,6 +55,7 @@ type VistaAnalisis = {
   mascara_danio: string
   imagen_resaltada: string
 }
+
 type Resultado = {
   porcentaje: number
   nivel: Nivel
@@ -92,6 +94,10 @@ type Registro = {
   fechaMs?: number
   ownerId?: number
   tipoTejido?: Tejido
+  tratamientoId?: number | null
+  tratamientoNombre?: string | null
+  temperaturaC?: number | null
+  diasAlmacenamiento?: number | null
   grado?: number
   areaTotalCm2?: number | null
   areaDanioCm2?: number | null
@@ -101,6 +107,7 @@ type Registro = {
   fotos?: string[]
   resultadoCompleto?: Resultado
 }
+type Tratamiento = { id: number; nombre: string }
 
 // El navegador avisa que la app se puede instalar con este evento (Chrome, Edge y Android)
 type EventoInstalar = Event & { prompt: () => Promise<void>, userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }
@@ -473,11 +480,20 @@ function App() {
   const mascaraRecorteDanio = useRef<HTMLCanvasElement | null>(null)
   const trazoActivo = useRef(false)
   const [filtroFruto, setFiltroFruto] = useState<'todos' | Fruto>('todos')
+  const [busquedaHistorial, setBusquedaHistorial] = useState('')
   const [fechaDesde, setFechaDesde] = useState('')
   const [fechaHasta, setFechaHasta] = useState('')
   const [estFruto, setEstFruto] = useState<'todos' | Fruto>('todos')
+  const [busquedaEstadisticas, setBusquedaEstadisticas] = useState('')
   const [estDesde, setEstDesde] = useState('')
   const [estHasta, setEstHasta] = useState('')
+  const [tratamientos, setTratamientos] = useState<Tratamiento[]>([])
+  const [tratamientoNombreNuevo, setTratamientoNombreNuevo] = useState('')
+  const [busquedaTratamientos, setBusquedaTratamientos] = useState('')
+  const [tratamientoId, setTratamientoId] = useState('')
+  const [temperaturaC, setTemperaturaC] = useState('')
+  const [diasAlmacenamiento, setDiasAlmacenamiento] = useState('')
+  const [mensajeTratamientos, setMensajeTratamientos] = useState('')
   const [paginaHistorial, setPaginaHistorial] = useState(0)
   const [detalleDesdeHistorial, setDetalleDesdeHistorial] = useState(true)
   const [menuAbierto, setMenuAbierto] = useState(false)
@@ -560,6 +576,25 @@ function App() {
     }).catch((error: unknown) => {
       if (activo) setMensajeError(error instanceof Error ? error.message : 'No se pudo cargar el historial local.')
     })
+    return () => {
+      activo = false
+      controlador.abort()
+    }
+  }, [usuarioId, peticionConSesion])
+
+  useEffect(() => {
+    if (usuarioId === undefined) return
+    let activo = true
+    const controlador = new AbortController()
+    peticionConSesion<Tratamiento[]>('/api/tratamientos', { senal: controlador.signal })
+      .then((elementos) => {
+        if (activo) setTratamientos(elementos)
+      })
+      .catch((error: unknown) => {
+        if (activo && !controlador.signal.aborted) {
+          setMensajeError(error instanceof Error ? `No se pudieron cargar los tratamientos: ${error.message}` : 'No se pudieron cargar los tratamientos.')
+        }
+      })
     return () => {
       activo = false
       controlador.abort()
@@ -653,16 +688,22 @@ function App() {
   }, [vista, vistaEditor, objetivoEditor, resultado])
 
   const registrosFiltrados = useMemo(
-    () => filtrarRegistros(registros, filtroFruto, fechaDesde, fechaHasta),
-    [fechaDesde, fechaHasta, filtroFruto, registros],
+    () => filtrarRegistros(registros, filtroFruto, fechaDesde, fechaHasta, busquedaHistorial),
+    [busquedaHistorial, fechaDesde, fechaHasta, filtroFruto, registros],
   )
   const promedio = registros.length
     ? registros.reduce((total, registro) => total + registro.porcentaje, 0) / registros.length
     : 0
   const registrosEstadisticas = useMemo(
-    () => filtrarRegistros(registros, estFruto, estDesde, estHasta),
-    [estDesde, estFruto, estHasta, registros],
+    () => filtrarRegistros(registros, estFruto, estDesde, estHasta, busquedaEstadisticas),
+    [busquedaEstadisticas, estDesde, estFruto, estHasta, registros],
   )
+  const tratamientosFiltrados = useMemo(() => {
+    const consulta = busquedaTratamientos.trim().toLocaleLowerCase()
+    return tratamientos.filter((tratamiento) => (
+      !consulta || tratamiento.nombre.toLocaleLowerCase().includes(consulta)
+    ))
+  }, [busquedaTratamientos, tratamientos])
   const estadisticas = useMemo(() => {
     const total = registrosEstadisticas.length
     const promedioFiltrado = total ? registrosEstadisticas.reduce((suma, r) => suma + r.porcentaje, 0) / total : 0
@@ -772,6 +813,7 @@ function App() {
       setMensajeError(`Selecciona exactamente ${cantidadFotos} fotografía(s) para continuar.`)
       return
     }
+    if (!validarDatosAlmacenamiento()) return
     const calibracionesActivas = calibraciones.slice(0, cantidadFotos)
     if (calibracionesActivas.some(({ cm, px }) => (
       Boolean(cm.trim()) !== Boolean(px.trim())
@@ -890,6 +932,7 @@ function App() {
 
   const guardarAnalisis = async (resultadoGuardar = resultado, mantenerEditor = false) => {
     if (!resultadoGuardar || !vistaPrevia || !usuario) return
+    if (!validarDatosAlmacenamiento()) return
     if (confirmacionVistas) {
       setMensajeError('Confirma primero que las fotografías muestran lados complementarios y sin superposición.')
       return
@@ -906,6 +949,10 @@ function App() {
         ownerId: usuario.id,
         fruto,
         tipoTejido: tejido,
+        tratamientoId: Number(tratamientoId),
+        tratamientoNombre: tratamientos.find((tratamiento) => tratamiento.id === Number(tratamientoId))?.nombre ?? null,
+        temperaturaC: Number(temperaturaC),
+        diasAlmacenamiento: Number(diasAlmacenamiento),
         porcentaje: resultadoGuardar.porcentaje,
         nivel: resultadoGuardar.nivel,
         grado: resultadoGuardar.grado,
@@ -926,6 +973,9 @@ function App() {
       datos.append('fruto', fruto)
       datos.append('tipo_tejido', tejido)
       datos.append('resultado_json', JSON.stringify(resultadoGuardar))
+      datos.append('tratamiento_id', tratamientoId)
+      datos.append('temperatura_c', temperaturaC)
+      datos.append('dias_almacenamiento', diasAlmacenamiento)
       // Misma reducción que al analizar: Vercel rechaza peticiones de más de 4.5 MB (error 413).
       for (const archivo of archivos) {
         const { blob } = await prepararParaEnvio(archivo)
@@ -985,11 +1035,14 @@ function App() {
   const exportar = () => {
     const escapar = (valor: string) => valor.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     const filas = [
-      ['ID', 'Fruto', 'Tipo de tejido', 'Porcentaje de daño', 'Grado', 'Área total (cm²)', 'Área dañada (cm²)', 'Fecha'],
+      ['ID', 'Fruto', 'Tipo de tejido', 'Tratamiento', 'Temperatura (°C)', 'Días de almacenamiento', 'Porcentaje de daño', 'Grado', 'Área total (cm²)', 'Área dañada (cm²)', 'Fecha'],
       ...registrosFiltrados.map((registro) => [
         registro.id,
         registro.fruto,
         registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior',
+        registro.tratamientoNombre ?? '',
+        registro.temperaturaC ?? '',
+        registro.diasAlmacenamiento ?? '',
         registro.porcentaje.toFixed(2),
         String(registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)),
         registro.calibracionDisponible ? String(registro.areaTotalCm2 ?? '') : 'Sin calibrar',
@@ -1018,11 +1071,49 @@ function App() {
     setConfirmacionDuplicado(false)
     setConfirmacionVistas(false)
     setRegistroEnEdicion(null)
+    setTratamientoId('')
+    setTemperaturaC('')
+    setDiasAlmacenamiento('')
     setCalibraciones([{ cm: '', px: '' }, { cm: '', px: '' }])
     setAvisoAnalisis('')
     setMensajeError('')
     setVista('captura')
     setMenuAbierto(false)
+  }
+
+  const validarDatosAlmacenamiento = () => {
+    const temperatura = Number(temperaturaC)
+    const dias = Number(diasAlmacenamiento)
+    if (!tratamientoId || !tratamientos.some((tratamiento) => tratamiento.id === Number(tratamientoId))) {
+      setMensajeError('Selecciona un tratamiento antes de continuar.')
+      return false
+    }
+    if (!temperaturaC.trim() || !Number.isFinite(temperatura) || temperatura < -273.15 || temperatura > 9999.99) {
+      setMensajeError('Ingresa una temperatura válida entre -273.15 °C y 9999.99 °C.')
+      return false
+    }
+    if (!/^\d+$/.test(diasAlmacenamiento) || !Number.isSafeInteger(dias) || dias > 2_147_483_647) {
+      setMensajeError('Ingresa los días de almacenamiento como un entero no negativo.')
+      return false
+    }
+    return true
+  }
+
+  const crearTratamiento = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setMensajeTratamientos('')
+    try {
+      const creado = await peticionConSesion<Tratamiento>('/api/tratamientos', {
+        metodo: 'POST',
+        cuerpo: { nombre: tratamientoNombreNuevo },
+      })
+      setTratamientos((actuales) => [...actuales, creado].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')))
+      setTratamientoNombreNuevo('')
+      setTratamientoId(String(creado.id))
+      setMensajeTratamientos(`Tratamiento "${creado.nombre}" agregado.`)
+    } catch (error) {
+      setMensajeTratamientos(error instanceof Error ? error.message : 'No se pudo agregar el tratamiento.')
+    }
   }
 
   const repetirCaptura = () => {
@@ -1121,6 +1212,9 @@ function App() {
       }
       setFruto(completo.fruto)
       setTejido(completo.tipoTejido ?? (completo.fruto === 'jitomate' ? 'exterior' : 'cascara'))
+      setTratamientoId(completo.tratamientoId ? String(completo.tratamientoId) : '')
+      setTemperaturaC(completo.temperaturaC === null || completo.temperaturaC === undefined ? '' : String(completo.temperaturaC))
+      setDiasAlmacenamiento(completo.diasAlmacenamiento === null || completo.diasAlmacenamiento === undefined ? '' : String(completo.diasAlmacenamiento))
       setArchivos(fotos.map(dataUrlComoArchivo))
       setVistasPrevias(fotos)
       setVistaPrevia(fotos[0])
@@ -1365,6 +1459,10 @@ function App() {
     setAvisoAcceso('')
   }
 
+  const abrirTratamientos = () => {
+    irA('tratamientos')
+  }
+
   const salir = () => {
     cerrarSesion()
     irA('inicio-sesion')
@@ -1491,6 +1589,7 @@ function App() {
             <button className="sidebar-primary" onClick={iniciarAnalisis}><span aria-hidden="true">＋</span>Nuevo análisis</button>
             <button className={vista === 'historial' || vista === 'detalle' || vista === 'exportacion' ? 'active' : ''} onClick={() => irA('historial')}><span aria-hidden="true">▤</span>Historial</button>
             <button className={vista === 'estadisticas' ? 'active' : ''} onClick={() => irA('estadisticas')}><span aria-hidden="true">▥</span>Estadísticas</button>
+            <button className={vista === 'tratamientos' ? 'active' : ''} onClick={abrirTratamientos}><span aria-hidden="true">≋</span>Tratamientos</button>
           </nav>
           <div className="sidebar-profile">
             <span className="avatar">{iniciales(usuario?.nombre ?? '')}</span>
@@ -1547,6 +1646,7 @@ function App() {
                 <button onClick={() => irA('inicio')}>Inicio</button>
                 <button onClick={() => irA('historial')}>Historial de análisis</button>
                 <button onClick={() => irA('estadisticas')}>Estadísticas</button>
+                <button onClick={abrirTratamientos}>Tratamientos</button>
                 <button onClick={iniciarAnalisis}>Nuevo análisis</button>
                 <button onClick={salir}>Cerrar sesión</button>
               </nav>
@@ -1829,6 +1929,16 @@ function App() {
               {mensajeError && <div className="notice notice--error" role="alert">{mensajeError}</div>}
             </section>
             <div className="capture-side">
+              <CamposAlmacenamiento
+                tratamientos={tratamientos}
+                tratamientoId={tratamientoId}
+                onTratamiento={(valor) => setTratamientoId(valor)}
+                temperaturaC={temperaturaC}
+                onTemperatura={(valor) => setTemperaturaC(valor)}
+                diasAlmacenamiento={diasAlmacenamiento}
+                onDias={(valor) => setDiasAlmacenamiento(valor)}
+                onAdministrar={abrirTratamientos}
+              />
               <section className="card">
                 <h2>Calibración física (opcional)</h2>
                 <p>Para medir en cm, incluye una regla u otra referencia de tamaño conocido en cada foto, en el mismo plano que el fruto. La distancia cámara-fruto, por sí sola, no calibra la imagen.</p>
@@ -1891,6 +2001,17 @@ function App() {
               </div>
             </section>
             <div className="review-side">
+              <CamposAlmacenamiento
+                tratamientos={tratamientos}
+                tratamientoId={tratamientoId}
+                onTratamiento={setTratamientoId}
+                temperaturaC={temperaturaC}
+                onTemperatura={setTemperaturaC}
+                diasAlmacenamiento={diasAlmacenamiento}
+                onDias={setDiasAlmacenamiento}
+                onAdministrar={abrirTratamientos}
+              />
+              {mensajeError && <div className="notice notice--error" role="alert">{mensajeError}</div>}
               <section className="card">
                 <h2>Antes de continuar</h2>
                 <ul className="check-list"><li>El fruto aparece completo y centrado.</li><li>La superficie tiene iluminación uniforme.</li><li>La imagen está enfocada y sin reflejos.</li></ul>
@@ -2067,7 +2188,17 @@ function App() {
             </div>
             </section>
             <div className="editor-side">
-              <section className="card editor-photos">
+                <CamposAlmacenamiento
+                  tratamientos={tratamientos}
+                  tratamientoId={tratamientoId}
+                  onTratamiento={setTratamientoId}
+                  temperaturaC={temperaturaC}
+                  onTemperatura={setTemperaturaC}
+                  diasAlmacenamiento={diasAlmacenamiento}
+                  onDias={setDiasAlmacenamiento}
+                  onAdministrar={abrirTratamientos}
+                />
+                <section className="card editor-photos">
                 <h2>Fotografías del análisis</h2>
                 <p>Las fotografías originales no se alteran. Si quitas o reemplazas una vista, deberás completar las fotos requeridas y volver a analizar antes de guardar.</p>
                 <div className="photo-grid">
@@ -2130,13 +2261,14 @@ function App() {
           {mensajeError && <div className="notice notice--warning" role="status">{mensajeError}</div>}
           <section className="card filter-card">
             <FiltrosRegistros
+              busqueda={busquedaHistorial} onBusqueda={setBusquedaHistorial}
               fruto={filtroFruto} desde={fechaDesde} hasta={fechaHasta}
               onFruto={(valor) => { setFiltroFruto(valor); setPaginaHistorial(0) }}
               onDesde={(valor) => { setFechaDesde(valor); setPaginaHistorial(0) }}
               onHasta={(valor) => { setFechaHasta(valor); setPaginaHistorial(0) }}
-              onLimpiar={() => { setFiltroFruto('todos'); setFechaDesde(''); setFechaHasta(''); setPaginaHistorial(0) }}
+              onLimpiar={() => { setBusquedaHistorial(''); setFiltroFruto('todos'); setFechaDesde(''); setFechaHasta(''); setPaginaHistorial(0) }}
             />
-            <button className="button button--secondary" onClick={exportar} disabled={!registrosFiltrados.length}>Exportar Excel</button>
+            <button className="button button--primary" onClick={exportar} disabled={!registrosFiltrados.length}>Exportar Excel</button>
           </section>
           <div className="history-results">
             {registrosFiltrados.length ? (
@@ -2154,6 +2286,54 @@ function App() {
               </section>
             )}
           </div>
+        </>
+      )}
+
+      {vista === 'tratamientos' && (
+        <>
+          <PageHeading title="Tratamientos" subtitle="Administra las opciones compartidas que se seleccionan al registrar una muestra." />
+          {mensajeTratamientos && <div className={`notice ${mensajeTratamientos.startsWith('Tratamiento "') ? 'notice--success' : 'notice--error'}`} role="status">{mensajeTratamientos}</div>}
+          <section className="card treatment-create">
+            <h2>Agregar tratamiento</h2>
+            <form onSubmit={(event) => void crearTratamiento(event)}>
+              <label className="form-field" htmlFor="nombre-tratamiento">Nombre del tratamiento
+                <input
+                  id="nombre-tratamiento"
+                  name="nombre"
+                  type="text"
+                  maxLength={100}
+                  required
+                  value={tratamientoNombreNuevo}
+                  onChange={(event) => setTratamientoNombreNuevo(event.target.value)}
+                  placeholder="Ej. Refrigeración"
+                />
+              </label>
+              <button className="button button--primary" type="submit" disabled={!tratamientoNombreNuevo.trim()}>Agregar tratamiento</button>
+            </form>
+            <small>Los nombres deben ser únicos. Los tratamientos ya usados se conservan para mantener el historial.</small>
+          </section>
+          <section className="card treatment-table-card">
+            <div className="treatment-table-heading">
+              <label className="search-field">Buscar tratamiento
+                <input type="search" value={busquedaTratamientos} onChange={(event) => setBusquedaTratamientos(event.target.value)} placeholder="Nombre del tratamiento" />
+              </label>
+              <div><h2>Tratamientos registrados</h2><small>{tratamientos.length} opciones disponibles</small></div>
+            </div>
+            {tratamientosFiltrados.length ? (
+              <div className="responsive-table">
+                <table>
+                  <thead><tr><th>ID</th><th>Nombre</th></tr></thead>
+                  <tbody>
+                    {tratamientosFiltrados.map((tratamiento) => (
+                      <tr key={tratamiento.id}><td>{tratamiento.id}</td><td>{tratamiento.nombre}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p>{tratamientos.length ? 'No hay tratamientos que coincidan con la búsqueda.' : 'Aún no hay tratamientos. Agrega el primero para poder seleccionarlo en un análisis.'}</p>
+            )}
+          </section>
         </>
       )}
 
@@ -2186,6 +2366,9 @@ function App() {
                 <p>Tamaño: {seleccionado.calibracionDisponible ? `${seleccionado.tamanoAnchoCm} × ${seleccionado.tamanoAltoCm} cm` : 'Sin calibrar'}</p>
                 <p>Área total: {seleccionado.calibracionDisponible ? `${seleccionado.areaTotalCm2} cm²` : 'Sin calibrar'}</p>
                 <p>Área dañada: {seleccionado.calibracionDisponible ? `${seleccionado.areaDanioCm2} cm²` : 'Sin calibrar'}</p>
+                <p>Tratamiento: {seleccionado.tratamientoNombre ?? 'Sin especificar'}</p>
+                <p>Temperatura de la foto: {seleccionado.temperaturaC === null || seleccionado.temperaturaC === undefined ? 'Sin especificar' : `${seleccionado.temperaturaC} °C`}</p>
+                <p>Días de almacenamiento: {seleccionado.diasAlmacenamiento ?? 'Sin especificar'}</p>
               </section>
               <button className="button button--primary button--wide" onClick={() => editarRegistro(seleccionado)}>Editar análisis</button>
               {detalleDesdeHistorial && <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Volver al historial</button>}
@@ -2211,9 +2394,10 @@ function App() {
           <PageHeading title="Estadísticas" subtitle="Resumen de tus análisis guardados, según los filtros que elijas." />
           <section className="card filter-card">
             <FiltrosRegistros
+              busqueda={busquedaEstadisticas} onBusqueda={setBusquedaEstadisticas}
               fruto={estFruto} desde={estDesde} hasta={estHasta}
               onFruto={setEstFruto} onDesde={setEstDesde} onHasta={setEstHasta}
-              onLimpiar={() => { setEstFruto('todos'); setEstDesde(''); setEstHasta('') }}
+              onLimpiar={() => { setBusquedaEstadisticas(''); setEstFruto('todos'); setEstDesde(''); setEstHasta('') }}
             />
           </section>
           {estadisticas.total ? (
@@ -2355,6 +2539,7 @@ function App() {
           <button className={vista === 'captura' || vista === 'revision' ? 'active' : ''} onClick={iniciarAnalisis}><span aria-hidden="true">＋</span>Capturar</button>
           <button className={vista === 'historial' || vista === 'detalle' || vista === 'guardado' ? 'active' : ''} onClick={() => irA('historial')}><span aria-hidden="true">▤</span>Historial</button>
           <button className={vista === 'estadisticas' ? 'active' : ''} onClick={() => irA('estadisticas')}><span aria-hidden="true">▥</span>Datos</button>
+          <button className={vista === 'tratamientos' ? 'active' : ''} onClick={abrirTratamientos}><span aria-hidden="true">≋</span>Tratam.</button>
         </nav>
       )}
     </main>
@@ -2362,16 +2547,27 @@ function App() {
 }
 
 // Filtra por fruto y por rango de fechas (inclusive); las fechas llegan como AAAA-MM-DD
-function filtrarRegistros(registros: Registro[], fruto: 'todos' | Fruto, desde: string, hasta: string) {
+function filtrarRegistros(registros: Registro[], fruto: 'todos' | Fruto, desde: string, hasta: string, busqueda: string) {
   const inicio = desde ? new Date(`${desde}T00:00:00`).getTime() : 0
   const fin = hasta ? new Date(`${hasta}T23:59:59.999`).getTime() : Infinity
+  const consulta = busqueda.trim().toLocaleLowerCase()
   return registros.filter((registro) => (
     (fruto === 'todos' || registro.fruto === fruto)
     && (!registro.fechaMs || (registro.fechaMs >= inicio && registro.fechaMs <= fin))
+    && (!consulta || [
+      registro.id,
+      registro.fruto,
+      registro.tipoTejido,
+      registro.tratamientoNombre,
+      registro.temperaturaC,
+      registro.diasAlmacenamiento,
+    ].some((valor) => String(valor ?? '').toLocaleLowerCase().includes(consulta)))
   ))
 }
 
-function FiltrosRegistros({ fruto, desde, hasta, onFruto, onDesde, onHasta, onLimpiar }: {
+function FiltrosRegistros({ busqueda, onBusqueda, fruto, desde, hasta, onFruto, onDesde, onHasta, onLimpiar }: {
+  busqueda: string
+  onBusqueda: (valor: string) => void
   fruto: 'todos' | Fruto
   desde: string
   hasta: string
@@ -2381,15 +2577,52 @@ function FiltrosRegistros({ fruto, desde, hasta, onFruto, onDesde, onHasta, onLi
   onLimpiar: () => void
 }) {
   const rangoInvalido = Boolean(desde && hasta && desde > hasta)
-  const hayFiltros = fruto !== 'todos' || Boolean(desde || hasta)
+  const hayFiltros = Boolean(busqueda || fruto !== 'todos' || desde || hasta)
   return (
-    <>
+    <div className="filters-row">
+      <label>Buscar muestra
+        <input type="search" value={busqueda} onChange={(e) => onBusqueda(e.target.value)} placeholder="ID, fruto, tratamiento…" aria-label="Buscar análisis" />
+      </label>
       <label>Fecha inicial <input type="date" value={desde} max={hasta || undefined} onChange={(e) => onDesde(e.target.value)} aria-label="Fecha inicial" /></label>
       <label>Fecha final <input type="date" value={hasta} min={desde || undefined} onChange={(e) => onHasta(e.target.value)} aria-label="Fecha final" /></label>
       {rangoInvalido && <small className="field-message field-message--error">La fecha inicial no puede ser posterior a la final.</small>}
       <label>Fruto <select value={fruto} onChange={(e) => onFruto(e.target.value as 'todos' | Fruto)} aria-label="Filtrar por fruto"><option value="todos">Todos los frutos</option><option value="jitomate">Jitomate</option><option value="aguacate">Aguacate</option></select></label>
       {hayFiltros && <button className="button button--secondary" type="button" onClick={onLimpiar}>Limpiar filtros</button>}
-    </>
+    </div>
+  )
+}
+
+function CamposAlmacenamiento({
+  tratamientos, tratamientoId, onTratamiento, temperaturaC, onTemperatura,
+  diasAlmacenamiento, onDias, onAdministrar,
+}: {
+  tratamientos: Tratamiento[]
+  tratamientoId: string
+  onTratamiento: (valor: string) => void
+  temperaturaC: string
+  onTemperatura: (valor: string) => void
+  diasAlmacenamiento: string
+  onDias: (valor: string) => void
+  onAdministrar: () => void
+}) {
+  return (
+    <section className="card storage-fields">
+      <h2>Datos de almacenamiento</h2>
+      <label>Temperatura de la foto (°C)
+        <input type="number" min="-273.15" max="9999.99" step="any" required value={temperaturaC} onChange={(event) => onTemperatura(event.target.value)} />
+      </label>
+      <label>Tratamiento
+        <select required value={tratamientoId} onChange={(event) => onTratamiento(event.target.value)}>
+          <option value="">Selecciona un tratamiento</option>
+          {tratamientos.map((tratamiento) => <option key={tratamiento.id} value={tratamiento.id}>{tratamiento.nombre}</option>)}
+        </select>
+      </label>
+      <label>Días de almacenamiento
+        <input type="number" min="0" max="2147483647" step="1" required value={diasAlmacenamiento} onChange={(event) => onDias(event.target.value)} />
+      </label>
+      {!tratamientos.length && <small>Aún no hay tratamientos registrados.</small>}
+      <button className="button button--secondary" type="button" onClick={onAdministrar}>Administrar tratamientos</button>
+    </section>
   )
 }
 
@@ -2469,7 +2702,7 @@ function RecordCard({ registro, onClick, onEdit }: { registro: Registro; onClick
     <article className="card record-card">
       <button className="record-main" onClick={onClick}>
         <Fruta fruto={registro.fruto} src={registro.imagen} alt="" />
-        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)}</strong><span className="record-badges"><span className={`damage-badge damage-badge--${registro.nivel}`}>Daño {registro.porcentaje.toFixed(2)} %</span><span className={`level-pill level-pill--${registro.nivel}`}>{NIVEL_TEXTO[registro.nivel]}</span></span><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small>{registro.id}</small><small>{fechaLegible(registro)}</small></span>
+        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)}</strong><span className="record-badges"><span className={`damage-badge damage-badge--${registro.nivel}`}>Daño {registro.porcentaje.toFixed(2)} %</span><span className={`level-pill level-pill--${registro.nivel}`}>{NIVEL_TEXTO[registro.nivel]}</span></span><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small>Tratamiento: {registro.tratamientoNombre ?? 'Sin especificar'} · {registro.temperaturaC === null || registro.temperaturaC === undefined ? 'Temperatura no registrada' : `${registro.temperaturaC} °C`} · {registro.diasAlmacenamiento === null || registro.diasAlmacenamiento === undefined ? 'Días no registrados' : `${registro.diasAlmacenamiento} días`}</small><small>{registro.id}</small><small>{fechaLegible(registro)}</small></span>
       </button>
       <div className="record-actions">
         <button className="button button--detail" onClick={onClick}>Ver detalle</button>
