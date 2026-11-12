@@ -525,6 +525,8 @@ function App() {
   const [cargando, setCargando] = useState(false)
   const [mensajeError, setMensajeError] = useState('')
   const [exportInfo, setExportInfo] = useState<{ nombre: string; cantidad: number } | null>(null)
+  const [exportando, setExportando] = useState(false)
+  const [errorExportacion, setErrorExportacion] = useState('')
   const [correoAcceso, setCorreoAcceso] = useState('')
   const [reenvioMensaje, setReenvioMensaje] = useState('')
 
@@ -1032,34 +1034,39 @@ function App() {
     }
   }
 
-  const exportar = () => {
-    const escapar = (valor: string) => valor.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-    const filas = [
-      ['ID', 'Fruto', 'Tipo de tejido', 'Tratamiento', 'Temperatura (°C)', 'Días de almacenamiento', 'Porcentaje de daño', 'Grado', 'Área total (cm²)', 'Área dañada (cm²)', 'Fecha'],
-      ...registrosFiltrados.map((registro) => [
-        registro.id,
-        registro.fruto,
-        registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior',
-        registro.tratamientoNombre ?? '',
-        registro.temperaturaC ?? '',
-        registro.diasAlmacenamiento ?? '',
-        registro.porcentaje.toFixed(2),
-        String(registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)),
-        registro.calibracionDisponible ? String(registro.areaTotalCm2 ?? '') : 'Sin calibrar',
-        registro.calibracionDisponible ? String(registro.areaDanioCm2 ?? '') : 'Sin calibrar',
-        registro.fecha,
-      ]),
-    ]
-    const rows = filas.map((fila) => `<Row>${fila.map((celda) => `<Cell><Data ss:Type="String">${escapar(String(celda))}</Data></Cell>`).join('')}</Row>`).join('')
-    const workbook = `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Análisis"><Table>${rows}</Table></Worksheet></Workbook>`
-    const url = URL.createObjectURL(new Blob([workbook], { type: 'application/vnd.ms-excel' }))
-    const enlace = document.createElement('a')
-    enlace.href = url
-    enlace.download = 'escala-historial.xls'
-    enlace.click()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-    setExportInfo({ nombre: `escala_${new Date().toISOString().slice(0, 10)}.xls`, cantidad: registrosFiltrados.length })
-    setVista('exportacion')
+  // El Excel (tabla con formato, resumen y gráficas con desviación estándar) lo arma el backend
+  // con las mismas filas que se ven filtradas en el historial
+  const exportar = async () => {
+    setExportando(true)
+    setErrorExportacion('')
+    try {
+      const filas = registrosFiltrados.map((registro) => ({
+        id: registro.id,
+        fruto: registro.fruto,
+        tipo_tejido: registro.tipoTejido ?? null,
+        tratamiento: registro.tratamientoNombre ?? null,
+        temperatura_c: registro.temperaturaC ?? null,
+        dias_almacenamiento: registro.diasAlmacenamiento ?? null,
+        porcentaje: registro.porcentaje,
+        grado: registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto),
+        fecha_ms: registro.fechaMs ?? null,
+        fecha: registro.fecha,
+      }))
+      const archivo = await peticionConSesion<Blob>('/api/analisis/exportar', { metodo: 'POST', cuerpo: { filas }, formato: 'blob' })
+      const nombre = `escala_${new Date().toISOString().slice(0, 10)}.xlsx`
+      const url = URL.createObjectURL(archivo)
+      const enlace = document.createElement('a')
+      enlace.href = url
+      enlace.download = nombre
+      enlace.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      setExportInfo({ nombre, cantidad: filas.length })
+      setVista('exportacion')
+    } catch (error) {
+      setErrorExportacion(error instanceof Error ? error.message : 'No se pudo generar el archivo de Excel.')
+    } finally {
+      setExportando(false)
+    }
   }
 
   const iniciarAnalisis = () => {
@@ -2268,7 +2275,8 @@ function App() {
               onHasta={(valor) => { setFechaHasta(valor); setPaginaHistorial(0) }}
               onLimpiar={() => { setBusquedaHistorial(''); setFiltroFruto('todos'); setFechaDesde(''); setFechaHasta(''); setPaginaHistorial(0) }}
             />
-            <button className="button button--primary" onClick={exportar} disabled={!registrosFiltrados.length}>Exportar Excel</button>
+            <button className="button button--primary" onClick={() => void exportar()} disabled={!registrosFiltrados.length || exportando}>{exportando ? 'Generando Excel…' : 'Exportar Excel'}</button>
+            {errorExportacion && <div className="notice notice--error" role="alert">{errorExportacion}</div>}
           </section>
           <div className="history-results">
             {registrosFiltrados.length ? (
@@ -2522,8 +2530,8 @@ function App() {
         <>
           <PageHeading title="Exportación completada" subtitle="El historial guardado se exportó en este dispositivo." />
           <div className="export-summary">
-            <div className="notice notice--success"><strong>✓ Archivo de Excel preparado</strong><br />{exportInfo?.nombre ?? 'escala-historial.xls'} contiene {exportInfo?.cantidad ?? registrosFiltrados.length} análisis guardados.</div>
-            <p className="helper-text">El archivo se generó y descargó en este dispositivo. No se necesita una base de datos.</p>
+            <div className="notice notice--success"><strong>✓ Archivo de Excel preparado</strong><br />{exportInfo?.nombre ?? 'escala.xlsx'} contiene {exportInfo?.cantidad ?? registrosFiltrados.length} análisis guardados.</div>
+            <p className="helper-text">Incluye la hoja Análisis con los datos y la hoja Resumen con el daño promedio por tratamiento y por grado, sus desviaciones estándar y sus gráficas.</p>
             <section className="card"><button className="button button--secondary" onClick={() => irA('historial')}>Volver al historial</button></section>
           </div>
           <section className="record-list">{registrosFiltrados.map((registro) => <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} />)}</section>
