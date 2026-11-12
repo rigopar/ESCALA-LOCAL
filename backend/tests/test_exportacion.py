@@ -108,3 +108,19 @@ def test_endpoint_pide_sesion(monkeypatch):
     finally:
         main.app.dependency_overrides.pop(get_db, None)
     assert r.status_code == 401
+
+
+def test_un_texto_que_empieza_con_igual_no_se_guarda_como_formula():
+    import io
+    import zipfile
+
+    from exportacion import FilaExportacion, generar_libro
+
+    fila = FilaExportacion(
+        id="a", fruto="aguacate", tipo_tejido="pulpa", tratamiento="=1+1",
+        porcentaje=5.0, fecha_ms=1762900000000,
+    )
+    libro = generar_libro([fila])
+    datos = libro if isinstance(libro, (bytes, bytearray)) else libro.getvalue()
+    hoja = zipfile.ZipFile(io.BytesIO(datos)).read("xl/worksheets/sheet1.xml").decode()
+    assert "<f>" not in hoja

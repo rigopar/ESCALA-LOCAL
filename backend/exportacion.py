@@ -101,7 +101,7 @@ def _fecha(fila: FilaExportacion) -> datetime | str | None:
 def generar_libro(filas: list[FilaExportacion], generado: datetime | None = None) -> bytes:
     generado = generado or datetime.now(ZONA)
     salida = io.BytesIO()
-    libro = xlsxwriter.Workbook(salida, {"in_memory": True})
+    libro = xlsxwriter.Workbook(salida, {"in_memory": True, "strings_to_formulas": False, "strings_to_urls": False})
     libro.set_properties({"title": "Escala · Historial de análisis", "author": "Escala"})
 
     titulo = libro.add_format({"bold": True, "font_size": 16, "font_color": VERDE_OSCURO})
