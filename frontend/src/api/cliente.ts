@@ -32,6 +32,8 @@ export type OpcionesPeticion = {
   cuerpo?: unknown
   token?: string | null
   senal?: AbortSignal
+  // 'blob' para descargar un archivo (por ejemplo el Excel); por defecto se espera JSON
+  formato?: 'json' | 'blob'
 }
 
 function mensajePorEstado(estado: number) {
@@ -43,7 +45,7 @@ function mensajePorEstado(estado: number) {
 
 export async function peticion<T>(
   ruta: string,
-  { metodo = 'GET', cuerpo, token, senal }: OpcionesPeticion = {},
+  { metodo = 'GET', cuerpo, token, senal, formato = 'json' }: OpcionesPeticion = {},
 ): Promise<T> {
   const headers: Record<string, string> = {}
   let body: BodyInit | undefined
@@ -63,6 +65,7 @@ export async function peticion<T>(
     throw new ErrorApi(MENSAJE_SIN_CONEXION, 0)
   }
 
+  if (formato === 'blob' && respuesta.ok) return await respuesta.blob() as T
   const datos: unknown = await respuesta.json().catch(() => null)
   if (!respuesta.ok) {
     const { detail, errores } = (datos ?? {}) as { detail?: unknown, errores?: unknown }

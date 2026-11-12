@@ -28,6 +28,7 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ✅ Listo | POST | `/api/analisis` 🔒 | multipart `fruto`, `tipo_tejido`, `resultado_json`, `tratamiento_id`, `temperatura_c`, `dias_almacenamiento` e `imagenes` (máx. 10 MiB c/u) | `201` análisis y metadatos guardados con imágenes privadas | `400`/`413`/`422` validación · `401` · `503` Storage no configurado | RF-15 |
 | ✅ Listo | PATCH | `/api/analisis/{id}` 🔒 | multipart igual a POST | `200` análisis actualizado; sustituye de forma segura fotos y máscaras anteriores | `401` · `404` · `400`/`413`/`422` · `503` Storage | RF-16 |
 | ✅ Listo | DELETE | `/api/analisis/{id}` 🔒 | — | `204`; elimina registro y objetos privados asociados | `401` · `404` · `503` Storage | RF-17 |
+| ✅ Listo | POST | `/api/analisis/exportar` 🔒 | JSON `{filas: [{id, fruto, tipo_tejido, tratamiento, temperatura_c, dias_almacenamiento, porcentaje, grado, fecha_ms, fecha}]}` (máx. 10 000) | `200` archivo `.xlsx`: hoja Análisis (tabla con formato) y hoja Resumen (daño promedio por tratamiento y por grado con n, desviación estándar muestral, mínimo y máximo, y una gráfica de columnas con barras de ± 1 DE para cada uno) | `401` · `422` datos inválidos | — |
 
 `/api/analizar` acepta también el campo antiguo `imagen` por compatibilidad.
 Las rutas de historial usan el esquema aditivo de `backend/storage_analysis.sql`
