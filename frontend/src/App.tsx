@@ -2814,8 +2814,9 @@ function App() {
       </div>
 
       <footer className={`institutional-footer${esAcceso ? ' institutional-footer--acceso' : ''}`}>
-        {!esAcceso && <img src={logosTec} alt="Tecnológico Nacional de México · Instituto Tecnológico de Tepic" width="798" height="202" loading="lazy" />}
         <small className="credits"><strong>Escala</strong> by {AUTORES.join(' · ')}</small>
+        {!esAcceso && <img src={logosTec} alt="Tecnológico Nacional de México · Instituto Tecnológico de Tepic" width="798" height="202" loading="lazy" />}
+        {!esAcceso && <small className="footer-institucion">Proyecto Escala · Instituto Tecnológico de Tepic</small>}
       </footer>
 
       </section>

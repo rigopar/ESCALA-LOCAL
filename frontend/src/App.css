@@ -674,14 +674,19 @@ label.button { cursor: pointer; }
 .institutional-footer--acceso { margin: 0; padding: 6px 16px 22px; border: 0; }
 .credits { color: var(--muted); font-size: 12px; letter-spacing: .01em; text-align: center; }
 .credits strong { color: var(--green-700); font-weight: 700; }
-/* Logos del Tec arriba de las pantallas de acceso */
-.institutional-header { display: flex; justify-content: center; padding: 22px 16px 4px; }
-.institutional-header img { width: min(100%, 360px); height: auto; }
+/* Logos del Tec arriba a la izquierda de las pantallas de acceso */
+.institutional-header { display: flex; justify-content: flex-start; padding: 16px 16px 0; }
+.institutional-header img { width: 190px; max-width: 100%; height: auto; }
+.footer-institucion { color: var(--muted); font-size: 11px; }
 @media (min-width: 900px) {
-  .institutional-footer { justify-content: space-between; padding: 14px clamp(20px, 2.5vw, 38px); }
-  .institutional-footer--acceso { justify-content: center; }
-  .institutional-header { padding-top: 0; }
-  .institutional-header img { width: 420px; }
+  /* Créditos a la izquierda, logo al centro e institución a la derecha */
+  .institutional-footer { display: grid; grid-template-columns: 1fr auto 1fr; padding: 14px clamp(20px, 2.5vw, 38px); }
+  .institutional-footer .credits { justify-self: start; text-align: left; }
+  .institutional-footer .footer-institucion { justify-self: end; text-align: right; }
+  .institutional-footer--acceso { display: flex; justify-content: center; }
+  .app-shell--auth { position: relative; }
+  .institutional-header { position: absolute; top: 22px; left: 30px; padding: 0; }
+  .institutional-header img { width: 240px; }
 }
 
 /* --- Mi perfil ----------------------------------------------------------------- */
