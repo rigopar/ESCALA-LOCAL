@@ -108,6 +108,13 @@ class Analisis(Base):
     url_imagen_original: Mapped[str | None] = mapped_column(Text)
     url_imagen_resultado: Mapped[str | None] = mapped_column(Text)
     nota: Mapped[str | None] = mapped_column(String(500))       # RF-16, opcional
+    # Identificador que el investigador le pone a la muestra (el id es interno y no se muestra)
+    etiqueta: Mapped[str | None] = mapped_column(String(60))
+    # Detalles del tratamiento aplicado: cantidades, porciones, tiempos…
+    comentario_tratamiento: Mapped[str | None] = mapped_column(String(1000))
+    # Resultados obtenidos tras aplicar el tratamiento; se registran después, desde el detalle
+    resultados: Mapped[str | None] = mapped_column(String(5000))
+    resultados_actualizado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     fecha: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

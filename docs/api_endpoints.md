@@ -20,14 +20,17 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ✅ Listo | POST | `/api/auth/restablecer` | JSON `{token, contrasena}` | `200` `{detail}` | `400` enlace inválido, usado o vencido · `422` contraseña inválida | RF-03 |
 | ✅ Listo | POST | `/api/auth/verificar` | JSON `{token}` | `200` `{detail}` (repetirlo no hace daño) | `400` enlace inválido o vencido | RF-01 |
 | ✅ Listo | POST | `/api/auth/reenviar-verificacion` | JSON `{correo}` | `202` `{detail}` (misma respuesta exista o no la cuenta) | `422` correo inválido | RF-01 |
-| ✅ Listo | GET | `/api/tratamientos` 🔒 | — | `200` lista compartida `{id,nombre}` | `401` | — |
-| ✅ Listo | POST | `/api/tratamientos` 🔒 | JSON `{nombre}` | `201` tratamiento creado `{id,nombre}` | `401` · `409` nombre duplicado · `422` nombre vacío o mayor a 100 caracteres | — |
+| ✅ Listo | GET | `/api/tratamientos` 🔒 | — | `200` lista compartida `{id,nombre,usos}` (`usos` = análisis de todos los usuarios que lo tienen) | `401` | — |
+| ✅ Listo | POST | `/api/tratamientos` 🔒 | JSON `{nombre}` | `201` tratamiento creado `{id,nombre,usos}` | `401` · `409` nombre duplicado · `422` nombre vacío o mayor a 100 caracteres | — |
+| ✅ Listo | PATCH | `/api/tratamientos/{id}` 🔒 | JSON `{nombre}` | `200` `{id,nombre,usos}`; el nombre nuevo se ve en todos los análisis que lo usan | `401` · `404` · `409` nombre duplicado · `422` | — |
+| ✅ Listo | DELETE | `/api/tratamientos/{id}` 🔒 | — | `204` | `401` · `404` · `409` se usa en uno o más análisis (no se borra) | — |
 | ✅ Listo | POST | `/api/analizar` | multipart: `fruto`, `tipo_tejido`, 1 archivo `imagenes` para aguacate/pulpa o 2 para jitomate y aguacate/cáscara (JPG/PNG/WEBP, máx. 10 MB c/u); opcional `calibraciones_json` con `{cm,px}` por foto | `200` porcentaje, grado, áreas en píxeles y (si todas las vistas contadas están calibradas) cm², tamaño estimado, escala por vista, máscaras y método | `400` fruto/tejido/cantidad/calibración/formato inválidos · `413` archivo > 10 MB · `422` imagen oscura, borrosa o sin fruto · `503` modelo YOLO-seg no disponible | RF-06, RF-09, RF-12 |
 | ✅ Listo | GET | `/api/analisis` 🔒 | query `pagina`, `por_pagina` | `200` `{elementos, total, pagina}` con resúmenes del usuario actual (sin firmar imágenes hasta abrir un análisis) | `401` | RF-17 |
 | ✅ Listo | GET | `/api/analisis/{id}` 🔒 | — | `200` análisis y enlaces firmados temporales de su usuario | `401` · `404` no existe o es de otro usuario | RF-17 |
-| ✅ Listo | POST | `/api/analisis` 🔒 | multipart `fruto`, `tipo_tejido`, `resultado_json`, `tratamiento_id`, `temperatura_c`, `dias_almacenamiento` e `imagenes` (máx. 10 MiB c/u) | `201` análisis y metadatos guardados con imágenes privadas | `400`/`413`/`422` validación · `401` · `503` Storage no configurado | RF-15 |
+| ✅ Listo | POST | `/api/analisis` 🔒 | multipart `fruto`, `tipo_tejido`, `resultado_json`, `tratamiento_id`, `temperatura_c`, `dias_almacenamiento`, opcionales `etiqueta` (máx. 60) y `comentario_tratamiento` (máx. 1000), e `imagenes` (máx. 10 MiB c/u) | `201` análisis y metadatos guardados con imágenes privadas | `400`/`413`/`422` validación · `401` · `503` Storage no configurado | RF-15 |
 | ✅ Listo | PATCH | `/api/analisis/{id}` 🔒 | multipart igual a POST | `200` análisis actualizado; sustituye de forma segura fotos y máscaras anteriores | `401` · `404` · `400`/`413`/`422` · `503` Storage | RF-16 |
 | ✅ Listo | DELETE | `/api/analisis/{id}` 🔒 | — | `204`; elimina registro y objetos privados asociados | `401` · `404` · `503` Storage | RF-17 |
+| ✅ Listo | PATCH | `/api/analisis/{id}/resultados` 🔒 | JSON `{resultados}` (máx. 5000; vacío los borra) | `200` `{resultados, resultadosActualizadosEn}`; no reenvía fotos | `401` · `404` no existe o es de otro usuario · `422` | — |
 | ✅ Listo | POST | `/api/analisis/exportar` 🔒 | JSON `{filas: [{id, fruto, tipo_tejido, tratamiento, temperatura_c, dias_almacenamiento, porcentaje, grado, fecha_ms, fecha}]}` (máx. 10 000) | `200` archivo `.xlsx`: hoja Análisis (tabla con formato) y hoja Resumen (daño promedio por tratamiento y por grado con n, desviación estándar muestral, mínimo y máximo, y una gráfica de columnas con barras de ± 1 DE para cada uno) | `401` · `422` datos inválidos | — |
 
 `/api/analizar` acepta también el campo antiguo `imagen` por compatibilidad.
@@ -117,3 +120,8 @@ const { access_token } = body
 // En las rutas protegidas:
 fetch(`${API_URL}/api/auth/yo`, { headers: { Authorization: `Bearer ${access_token}` } })
 ```
+
+En `PATCH /api/analisis/{id}`, `etiqueta` y `comentario_tratamiento` solo se actualizan si vienen en el
+formulario: un cliente que no los envía no borra los guardados; enviarlos vacíos sí los borra. Las respuestas
+de análisis incluyen `etiqueta`, `comentarioTratamiento`, `resultados` y `resultadosActualizadosEn`.
+Para una base existente, ejecuta `backend/migracion_etiqueta_resultados.sql` en Supabase antes de desplegar la API.

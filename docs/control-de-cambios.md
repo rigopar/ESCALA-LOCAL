@@ -22,6 +22,8 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-015 | 2026-11-03 | Carlos (PR #18) y Omar con Claude | #17 | Desplegado |
 | CC-016 | 2026-11-05 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 | CC-017 | 2026-11-05 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
+| CC-018 | 2026-11-12 | Equipo (vía Germán) | Germán con Claude | — (directo a `main`) | En `main` · pendiente de revisión y despliegue |
+| CC-019 | 2026-11-13 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · requiere SQL en Supabase |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -280,3 +282,45 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Verificación:** 106 pruebas del backend pasan (6 nuevas); compilación y lint del frontend sin errores.
 **Límite conocido:** la petición por lote a Supabase está probada con una simulación, no con Storage real; hay que comprobarla en producción.
 **Pendiente:** despliegue y prueba en el celular.
+
+## CC-018 · Excel con resumen y gráficas de daño por tratamiento y por grado
+
+**Rama:** `feature/excel-sin-areas` · **Commit:** `5d0fc88` (subido directo a `main`, sin PR)
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Se quitan las columnas "Área total (cm²)" y "Área dañada (cm²)" del Excel | Exportación | Ya no se usan |
+| 2 | El Excel lo genera el backend como `.xlsx` con la librería XlsxWriter, en el nuevo endpoint `POST /api/analisis/exportar` (pide sesión); el frontend envía las filas filtradas del historial y descarga el archivo | Backend (`exportacion.py`, `main.py`, `requirements.txt`) y frontend (`App.tsx`, `api/cliente.ts`) | El formato anterior (`.xls` de Excel 2003 armado en el navegador) no admite gráficas |
+| 3 | Hoja "Análisis": tabla con encabezado verde, filtros, fila de títulos fija, barra de color en el daño y contorno negro; los números y fechas se guardan como números y fechas | Exportación | Poder promediar y filtrar en Excel; antes todo era texto |
+| 4 | Hoja "Resumen": daño por tratamiento y por fruto y grado con n, promedio, desviación estándar muestral (n − 1), mínimo y máximo, y una gráfica de columnas con barras de ± 1 desviación estándar para cada tabla | Exportación | Pedido de agregar gráficas del daño por tratamiento y por grado con su desviación estándar |
+| 5 | Los grados se agrupan por fruto ("Jitomate · grado 2") y los análisis sin tratamiento van en "Sin tratamiento" | Exportación | Cada fruto tiene su propia escala de grados |
+
+**Verificación:** 118 pruebas del backend pasan (7 nuevas en `tests/test_exportacion.py`); compilación del frontend sin errores; el archivo se abrió en Excel 16 sin pedir reparación y se revisaron las gráficas exportadas como imagen. El usuario probó la exportación desde el historial con su cuenta.
+**Error corregido durante el desarrollo:** las barras de error mostraban números de fila y columna en lugar de la desviación estándar, porque XlsxWriter tomaba el rango como valores literales; se usa la referencia de Excel (`=Resumen!$D$…`) y una prueba lo vigila.
+**Límites:** el contorno de las tablas es de línea delgada (se aplica con formato condicional para no perder el formato de número). La desviación estándar queda vacía en grupos con un solo análisis. Los análisis anteriores a los tratamientos (PR #19) salen como "Sin tratamiento" y sin temperatura ni días.
+**Despliegue:** la API necesita instalar `XlsxWriter`, ya incluida en `backend/requirements.txt`. Cada integrante debe ejecutar `pip install -r requirements.txt` al bajar el cambio.
+**Pendiente:** revisión de otro integrante (no pasó por PR), despliegue y prueba de la exportación en el sitio publicado.
+
+## CC-019 · Etiqueta del fruto, comentarios, resultados obtenidos y edición de tratamientos
+
+**Rama:** `feature/etiqueta-resultados-tratamientos`
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Campo "Etiqueta del fruto" (obligatorio en la pantalla, máx. 60) al inicio de Datos de almacenamiento | Nuevo análisis y editor (`CamposAlmacenamiento`), backend (`analisis.py`) | Identificar la muestra con un nombre del investigador |
+| 2 | Caja "Comentarios" (opcional, máx. 1000) debajo del selector de tratamiento | Nuevo análisis y editor | Registrar cantidades, porciones y tiempos del tratamiento |
+| 3 | "Temperatura de la foto" pasa a "Temperatura del fruto" | Formulario y detalle | Corrección del texto |
+| 4 | Ir a Tratamientos ya no borra el análisis en curso: aviso "Tu análisis en curso se conserva" con botón "Volver al análisis"; el tratamiento recién creado queda seleccionado; el menú dice "Continuar análisis" y regresa a la misma pantalla; el borrado solo ocurre con "Descartar y empezar de nuevo" o tras guardar | `App.tsx` (`abrirAnalisis`, `vaciarFormularioAnalisis`, `ultimaVistaAnalisis`) | Antes la única forma de volver era "Nuevo análisis", que vaciaba fotos y datos |
+| 5 | El ID interno deja de mostrarse; en su lugar va la etiqueta (tarjetas, inicio, detalle, guardado, eliminación, Excel). El buscador del historial y de estadísticas pasa a "Etiqueta del fruto" | Frontend y Excel (`exportacion.py`) | El ID es un dato interno de la base de datos |
+| 6 | Botón "Exportar a Excel" fuera de los filtros, arriba a la derecha | Historial | Pedido de diseño |
+| 7 | Tarjeta "Uso de tratamientos" con las veces que se usó cada tratamiento según los filtros | Estadísticas | Nueva métrica pedida |
+| 8 | Botones "Editar" y "Eliminar" en la tabla de tratamientos, con columna "Usos". Solo se elimina un tratamiento sin usar (`409` si está en uso); editar cambia el nombre en todos los análisis que lo usan | Tratamientos y `tratamientos.py` (`PATCH` y `DELETE`) | Corregir errores de captura sin romper el historial, porque el catálogo es compartido |
+| 9 | Apartado "Resultados obtenidos" en el detalle de cada muestra (texto hasta 5000 caracteres, con fecha de actualización), accesible desde el historial y desde "Análisis guardado"; endpoint `PATCH /api/analisis/{id}/resultados` | Detalle (`ResultadosObtenidos`) y `analisis.py` | Registrar lo observado después del tratamiento |
+| 10 | El Excel agrega "Comentarios del tratamiento" y "Resultados obtenidos" | Exportación | Que el archivo tenga todo lo registrado |
+| 11 | Los campos numéricos de Datos de almacenamiento tienen el mismo estilo que el resto | `App.css` | Se veían pequeños y sin borde |
+
+**Base de datos:** 4 columnas nuevas opcionales en `analisis` (`etiqueta`, `comentario_tratamiento`, `resultados`, `resultados_actualizado_en`) y un índice; script `backend/migracion_etiqueta_resultados.sql`. Son cambios aditivos: los análisis anteriores quedan "Sin etiqueta".
+**Compatibilidad:** si un cliente no envía la etiqueta o los comentarios al editar, se conservan los guardados.
+**Verificación:** 130 pruebas del backend pasan (12 nuevas en `tests/test_etiqueta_resultados.py`); compilación y lint del frontend sin errores; recorrido en navegador con API local (base temporal, Storage simulado) con 30 comprobaciones sin fallas, incluida la conservación de fotos y datos al ir a Tratamientos y volver; revisión visual en escritorio y a 400 px.
+**Orden de despliegue:** 1) ejecutar el SQL en Supabase, 2) desplegar la API, 3) desplegar el frontend. Si la API se despliega antes que el SQL, fallan las consultas de análisis.
+**Pendiente:** ejecutar el SQL, revisión de otro integrante, despliegue y prueba con fotos reales.

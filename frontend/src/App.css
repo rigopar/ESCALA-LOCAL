@@ -263,9 +263,10 @@ label.button { cursor: pointer; }
 .result-images > .fruit-photo > .fruit-placeholder, .detail-images > .fruit-photo > .fruit-placeholder { min-height: 220px; }
 .result-images > small:last-child, .detail-images > small:last-child { margin-top: 2px; }
 
-.filter-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.filter-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: end; }
 .filter-card label, .form-field { display: grid; gap: 7px; color: #65756d; font-size: 12px; font-weight: 600; }
-.filter-card select, .filter-card input, .form-field input, .form-field select, .storage-fields select, .search-field input {
+.filter-card select, .filter-card input, .form-field input, .form-field select, .storage-fields select, .search-field input,
+.storage-fields input, .storage-fields textarea, .form-field textarea {
   width: 100%;
   min-height: 48px;
   padding: 10px 12px;
@@ -304,6 +305,30 @@ label.button { cursor: pointer; }
 .storage-fields { display: grid; gap: 12px; }
 .storage-fields h2 { margin-bottom: 0; }
 .storage-fields .button { margin: 0; }
+.storage-fields textarea, .form-field textarea { min-height: 84px; resize: vertical; font-family: inherit; line-height: 1.5; }
+/* Botón de exportar arriba a la derecha, fuera de los filtros */
+.page-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
+.page-toolbar .button { width: auto; margin: 0; padding: 0 22px; }
+.page-toolbar .notice { flex: 1 1 260px; margin: 0; }
+/* Aviso de análisis en curso (captura y tratamientos) */
+.draft-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 15px; border: 1px solid #cfe1d6; border-radius: 8px; background: #eef6f1; color: #254d3c; font-size: 13px; }
+.draft-bar .button { margin: 0; }
+.treatment-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.treatment-actions .button { width: auto; min-height: 36px; margin: 0; padding: 6px 14px; }
+.treatment-actions .button:disabled { cursor: not-allowed; }
+.treatment-edit { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 10px; }
+.treatment-edit .button { width: auto; margin: 0; padding: 0 18px; }
+.treatment-table-card th:nth-child(2), .treatment-table-card td:nth-child(2) { width: 1%; white-space: nowrap; text-align: center; }
+.treatment-table-card th:last-child { text-align: right; }
+.treatment-table-card th:last-child, .treatment-table-card td:last-child { width: 1%; white-space: nowrap; }
+.treatment-table-card td:last-child .treatment-actions { flex-wrap: nowrap; }
+@media (max-width: 560px) { .treatment-table-card th, .treatment-table-card td { padding: 12px 8px; } }
+.results-card .treatment-actions { justify-content: flex-start; }
+.results-card { display: grid; gap: 12px; }
+.results-card h2, .results-card p { margin: 0; }
+.results-card form { display: grid; gap: 12px; }
+.multiline-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .treatment-edit { grid-template-columns: 1fr; } }
 .treatment-create, .treatment-table-card { display: grid; gap: 14px; }
 .treatment-create h2, .treatment-table-card h2 { margin: 0; }
 .treatment-create form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; }

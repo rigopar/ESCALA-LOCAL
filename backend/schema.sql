@@ -46,6 +46,10 @@ CREATE TABLE IF NOT EXISTS analisis (
     url_imagen_original  TEXT,                               -- vacías hasta conectar el
     url_imagen_resultado TEXT,                               -- almacenamiento de imágenes
     nota                 VARCHAR(500),                       -- RF-16, opcional
+    etiqueta             VARCHAR(60),                        -- identificador visible de la muestra
+    comentario_tratamiento VARCHAR(1000),                    -- detalles del tratamiento aplicado
+    resultados           VARCHAR(5000),                      -- resultados obtenidos tras el tratamiento
+    resultados_actualizado_en TIMESTAMPTZ,
     fecha                TIMESTAMPTZ   NOT NULL DEFAULT now(),
     CONSTRAINT ck_analisis_tipo_fruto CHECK (tipo_fruto IN ('jitomate', 'aguacate')),
     CONSTRAINT ck_analisis_nivel      CHECK (nivel IN ('sano', 'leve', 'moderado', 'severo')),
