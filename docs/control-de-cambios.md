@@ -25,6 +25,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-018 | 2026-11-12 | Equipo (vía Germán) | Germán con Claude | — (directo a `main`) | En `main` · pendiente de revisión y despliegue |
 | CC-019 | 2026-11-13 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · SQL ya ejecutado en Supabase (2026-11-13) |
 | CC-020 | 2026-11-13 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · sin cambios en la base de datos |
+| CC-021 | 2026-11-14 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · solo frontend |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -338,7 +339,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | 4 | El menú del avatar solo tiene "Ver perfil" y "Cerrar sesión" (con nombre y correo arriba); se cierra al tocar fuera o con Escape. Se quitó el botón "Menú ☰" del celular porque la barra inferior ya tiene la navegación | Barra superior | Pedido de diseño |
 | 5 | Pantalla "Mi perfil": foto de perfil (subir, cambiar, quitar), nombre, correo (con confirmación y contraseña actual), contraseña (actual, nueva con requisitos y confirmación) y eliminar cuenta (contraseña + escribir ELIMINAR). También se abre desde el nombre en la barra lateral | `perfil/Perfil.tsx`, endpoints `/api/perfil` (`perfil.py`) | Pedido de diseño |
 | 6 | La foto de perfil se muestra en el avatar de la barra superior, el menú y la barra lateral | `componentes/Comunes.tsx` (`Avatar`) | Consistencia |
-| 7 | Logo TecNM / Instituto Tecnológico de Tepic debajo del formulario de acceso y en un pie discreto de la app | `assets/logos-tec.png`, `institutional-footer` | Identidad institucional sin competir con la marca de Escala |
+| 7 | Logo TecNM / Instituto Tecnológico de Tepic en las pantallas de acceso y en un pie discreto de la app (su posición final se ajustó en CC-021) | `assets/logos-tec.png`, `institutional-footer` | Identidad institucional sin competir con la marca de Escala |
 
 **Validaciones del perfil (en pantalla y en el servidor):**
 - Nombre: obligatorio, máx. 100.
@@ -352,3 +353,17 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Otros:** `storage.subir_objeto` acepta `reemplazar=True` (`x-upsert`); `seguridad.py` interpreta como UTC las fechas sin zona horaria al comparar el cambio de contraseña (SQLite en pruebas).
 **Verificación:** 140 pruebas del backend pasan (10 nuevas en `tests/test_perfil.py`); compilación, lint y build del frontend sin errores nuevos; recorrido en navegador con 24 comprobaciones sin fallas (menú, Soporte, logo, nombre, foto, correo, contraseña, eliminación de cuenta, celular a 400 px).
 **Pendiente:** revisión de otro integrante, despliegue y probar la subida de foto contra el Storage real de Supabase.
+
+## CC-021 · Logos del Tec en el acceso y créditos del equipo
+
+**Rama:** `feature/etiqueta-resultados-tratamientos`
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | En inicio de sesión, registro, recuperar contraseña y verificación de correo, los logos TecNM / Instituto Tecnológico de Tepic van arriba a la izquierda (240 px en escritorio, 190 px en celular) | `App.tsx` (`institutional-header`), `App.css` | Identidad institucional visible sin tapar el formulario |
+| 2 | Debajo del formulario de acceso, en lugar del logo: "**Escala** by Germán Díaz · Omar Jiménez · Rodrigo Parida" | `App.tsx` (lista `AUTORES`), `App.css` (`.credits`) | Créditos del equipo |
+| 3 | El pie de las pantallas internas queda en tres partes: créditos a la izquierda, logos del Tec al centro y "Proyecto Escala · Instituto Tecnológico de Tepic" a la derecha; en celular se apilan centradas sobre la barra de navegación | `institutional-footer` | Pedido de diseño |
+
+**Base de datos y API:** sin cambios.
+**Verificación:** compilación, lint y build del frontend sin errores; revisión visual del acceso y del pie en escritorio y a 400 px, sin desbordamiento horizontal.
+**Pendiente:** revisión de otro integrante y despliegue junto con CC-019 y CC-020.
