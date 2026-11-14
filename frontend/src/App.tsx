@@ -2421,9 +2421,15 @@ function App() {
             {registrosFiltrados.length ? (
               <section className="record-list">
                 {registrosPagina.map((registro) => <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} onEdit={() => editarRegistro(registro)} />)}
-                <small>{paginaHistorial * REGISTROS_POR_PAGINA + 1}–{Math.min((paginaHistorial + 1) * REGISTROS_POR_PAGINA, registrosFiltrados.length)} de {registrosFiltrados.length} muestras</small>
-                {registrosFiltrados.length > (paginaHistorial + 1) * REGISTROS_POR_PAGINA && <button className="button button--secondary" onClick={() => setPaginaHistorial((pagina) => pagina + 1)}>Siguiente página</button>}
-                {paginaHistorial > 0 && <button className="button button--secondary" onClick={() => setPaginaHistorial((pagina) => pagina - 1)}>Página anterior</button>}
+                <Paginador
+                  pagina={paginaHistorial}
+                  total={registrosFiltrados.length}
+                  porPagina={REGISTROS_POR_PAGINA}
+                  onCambiar={(pagina) => {
+                    setPaginaHistorial(pagina)
+                    document.querySelector('.history-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }}
+                />
               </section>
             ) : (
               <section className="card empty-card">
@@ -2854,6 +2860,23 @@ function ResultadosObtenidos({ registro, onGuardar }: { registro: Registro; onGu
         </>
       )}
     </section>
+  )
+}
+
+function Paginador({ pagina, total, porPagina, onCambiar }: { pagina: number, total: number, porPagina: number, onCambiar: (pagina: number) => void }) {
+  const paginas = Math.max(1, Math.ceil(total / porPagina))
+  const desde = pagina * porPagina + 1
+  const hasta = Math.min((pagina + 1) * porPagina, total)
+  const flecha = (d: string) => <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+  return (
+    <nav className="pager" aria-label="Paginación del historial">
+      <button type="button" className="pager__button" onClick={() => onCambiar(pagina - 1)} disabled={pagina === 0} aria-label="Página anterior" title="Página anterior">{flecha('M15 6l-6 6 6 6')}</button>
+      <div className="pager__info">
+        <strong>Página {pagina + 1} de {paginas}</strong>
+        <small>{desde}–{hasta} de {total} muestras</small>
+      </div>
+      <button type="button" className="pager__button" onClick={() => onCambiar(pagina + 1)} disabled={pagina >= paginas - 1} aria-label="Página siguiente" title="Página siguiente">{flecha('M9 6l6 6-6 6')}</button>
+    </nav>
   )
 }
 
