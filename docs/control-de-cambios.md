@@ -23,7 +23,8 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-016 | 2026-11-05 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 | CC-017 | 2026-11-05 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 | CC-018 | 2026-11-12 | Equipo (vía Germán) | Germán con Claude | — (directo a `main`) | En `main` · pendiente de revisión y despliegue |
-| CC-019 | 2026-11-13 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · requiere SQL en Supabase |
+| CC-019 | 2026-11-13 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · SQL ya ejecutado en Supabase (2026-11-13) |
+| CC-020 | 2026-11-13 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · sin cambios en la base de datos |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -323,4 +324,31 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Compatibilidad:** si un cliente no envía la etiqueta o los comentarios al editar, se conservan los guardados.
 **Verificación:** 130 pruebas del backend pasan (12 nuevas en `tests/test_etiqueta_resultados.py`); compilación y lint del frontend sin errores; recorrido en navegador con API local (base temporal, Storage simulado) con 30 comprobaciones sin fallas, incluida la conservación de fotos y datos al ir a Tratamientos y volver; revisión visual en escritorio y a 400 px.
 **Orden de despliegue:** 1) ejecutar el SQL en Supabase, 2) desplegar la API, 3) desplegar el frontend. Si la API se despliega antes que el SQL, fallan las consultas de análisis.
-**Pendiente:** ejecutar el SQL, revisión de otro integrante, despliegue y prueba con fotos reales.
+**Pendiente:** revisión de otro integrante, despliegue y prueba con fotos reales. (El SQL se ejecutó en Supabase el 2026-11-13: 4 columnas e índice creados, 22 análisis intactos.)
+
+## CC-020 · Mi perfil, menú de cuenta, Soporte, paginación con flechas y logo del Tec
+
+**Rama:** `feature/etiqueta-resultados-tratamientos`
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Paginación del historial con dos botones de flecha (anterior / siguiente) y "Página X de Y"; la flecha se deshabilita en la primera o última página y la vista sube al inicio de la lista al cambiar | Historial (`Paginador`) | Sustituir los botones grandes "Siguiente página" / "Página anterior" |
+| 2 | En celular, el pie de cada página deja espacio para la barra de navegación fija | `App.css` | La barra tapaba el final de todas las pantallas |
+| 3 | "Ayuda" pasa a "Soporte" | Barra superior | Pedido de diseño |
+| 4 | El menú del avatar solo tiene "Ver perfil" y "Cerrar sesión" (con nombre y correo arriba); se cierra al tocar fuera o con Escape. Se quitó el botón "Menú ☰" del celular porque la barra inferior ya tiene la navegación | Barra superior | Pedido de diseño |
+| 5 | Pantalla "Mi perfil": foto de perfil (subir, cambiar, quitar), nombre, correo (con confirmación y contraseña actual), contraseña (actual, nueva con requisitos y confirmación) y eliminar cuenta (contraseña + escribir ELIMINAR). También se abre desde el nombre en la barra lateral | `perfil/Perfil.tsx`, endpoints `/api/perfil` (`perfil.py`) | Pedido de diseño |
+| 6 | La foto de perfil se muestra en el avatar de la barra superior, el menú y la barra lateral | `componentes/Comunes.tsx` (`Avatar`) | Consistencia |
+| 7 | Logo TecNM / Instituto Tecnológico de Tepic debajo del formulario de acceso y en un pie discreto de la app | `assets/logos-tec.png`, `institutional-footer` | Identidad institucional sin competir con la marca de Escala |
+
+**Validaciones del perfil (en pantalla y en el servidor):**
+- Nombre: obligatorio, máx. 100.
+- Correo: formato válido, distinto del actual, no usado por otra cuenta (`409`), escrito dos veces y con la contraseña actual. Con SMTP activo, el correo nuevo queda pendiente de verificar (se manda el enlace y un aviso al correo anterior); la sesión actual sigue abierta.
+- Contraseña: la actual es obligatoria; la nueva cumple las mismas reglas del registro y debe ser distinta. Al cambiarla se cierran las demás sesiones y esta recibe un token nuevo; se avisa por correo.
+- Eliminar cuenta: contraseña + escribir ELIMINAR. Borra la cuenta, sus análisis, sus fotos en Storage y la foto de perfil; los tratamientos se conservan porque son compartidos.
+- Foto: JPG, PNG o WEBP, máx. 5 MB, mínimo 64 × 64 px; se recorta al centro y se guarda como JPEG de 320 × 320 en `perfiles/{id}/foto.jpg` del bucket privado. Se sirve con enlace firmado.
+- Una contraseña actual incorrecta responde `400` (no `401`, para no cerrar la sesión) y cuenta para el mismo bloqueo de 5 intentos / 15 minutos del inicio de sesión.
+
+**Base de datos:** sin cambios de esquema (la foto vive solo en Storage).
+**Otros:** `storage.subir_objeto` acepta `reemplazar=True` (`x-upsert`); `seguridad.py` interpreta como UTC las fechas sin zona horaria al comparar el cambio de contraseña (SQLite en pruebas).
+**Verificación:** 140 pruebas del backend pasan (10 nuevas en `tests/test_perfil.py`); compilación, lint y build del frontend sin errores nuevos; recorrido en navegador con 24 comprobaciones sin fallas (menú, Soporte, logo, nombre, foto, correo, contraseña, eliminación de cuenta, celular a 400 px).
+**Pendiente:** revisión de otro integrante, despliegue y probar la subida de foto contra el Storage real de Supabase.

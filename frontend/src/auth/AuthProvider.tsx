@@ -66,6 +66,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return creado.verificado ? iniciarSesion(correo, datos.contrasena) : creado
   }, [iniciarSesion])
 
+  const actualizarUsuario = useCallback((usuario: api.Usuario) => {
+    setSesion((actual) => {
+      if (!actual) return actual
+      const actualizada = { ...actual, usuario }
+      guardarSesion(actualizada)
+      return actualizada
+    })
+  }, [])
+
+  const renovarSesion = useCallback((respuesta: api.RespuestaLogin) => {
+    abrirSesion(crearSesion(respuesta))
+  }, [abrirSesion])
+
   const token = sesion?.token ?? null
   const peticionConSesion = useCallback(async <T,>(ruta: string, opciones: Omit<OpcionesPeticion, 'token'> = {}) => {
     try {
@@ -82,8 +95,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     iniciarSesion,
     registrar,
     cerrarSesion,
+    actualizarUsuario,
+    renovarSesion,
     peticionConSesion,
-  }), [estado, sesion, iniciarSesion, registrar, cerrarSesion, peticionConSesion])
+  }), [estado, sesion, iniciarSesion, registrar, cerrarSesion, actualizarUsuario, renovarSesion, peticionConSesion])
 
   return <ContextoAuth value={valor}>{children}</ContextoAuth>
 }

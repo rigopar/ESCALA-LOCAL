@@ -132,8 +132,10 @@ def get_usuario_actual(
     if usuario is None or not usuario.activo:
         raise _no_autorizado("La cuenta no existe o está desactivada.")
     # Tras restablecer la contraseña, las sesiones abiertas antes quedan cerradas (RF-03)
-    if usuario.contrasena_actualizada is not None and \
-            int(datos.get("iat", 0)) < int(usuario.contrasena_actualizada.timestamp()):
+    cambio = usuario.contrasena_actualizada
+    if cambio is not None and cambio.tzinfo is None:   # SQLite no guarda la zona; siempre es UTC
+        cambio = cambio.replace(tzinfo=timezone.utc)
+    if cambio is not None and int(datos.get("iat", 0)) < int(cambio.timestamp()):
         raise _no_autorizado("La contraseña cambió. Inicie sesión de nuevo.")
     return usuario
 

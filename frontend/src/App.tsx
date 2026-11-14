@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent } from 'react'
 import { reenviarVerificacion, restablecerContrasena, solicitarRecuperacion, verificarCorreo } from './api/auth'
 import { ErrorApi } from './api/cliente'
 import { useAuth } from './auth/contexto'
 import {
-  requisitosContrasena, validarCorreo, validarLogin, validarNuevaContrasena,
+  validarCorreo, validarLogin, validarNuevaContrasena,
   validarRegistro,
   type ErroresFormulario,
 } from './auth/validacion'
+import { Avatar, CampoAcceso, InputContrasena, PageHeading, RequisitosContrasena } from './componentes/Comunes'
+import { Perfil } from './perfil/Perfil'
+import logosTec from './assets/logos-tec.png'
 import './App.css'
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
@@ -40,6 +43,7 @@ type Vista =
   | 'revisa-correo'
   | 'nueva-contrasena'
   | 'editor'
+  | 'perfil'
 
 type VistaAnalisis = {
   porcentaje: number
@@ -330,10 +334,6 @@ const TOKEN_VERIFICAR = new URLSearchParams(window.location.search).get('verific
 if (TOKEN_VERIFICAR) window.history.replaceState(null, '', window.location.pathname)
 const TEXTO_SIN_VERIFICAR = 'Verifica tu correo'
 
-function iniciales(nombre: string) {
-  return nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((parte) => parte[0].toUpperCase()).join('')
-}
-
 function mensajeDeError(error: unknown) {
   return error instanceof ErrorApi ? error.message : 'Ocurrió un error inesperado. Inténtalo de nuevo.'
 }
@@ -442,6 +442,7 @@ function FotoEditable({
 
 function App() {
   const { estado: estadoSesion, usuario, iniciarSesion, registrar, cerrarSesion, peticionConSesion } = useAuth()
+  const [fotoPerfil, setFotoPerfil] = useState<string | null>(null)
   const [vistaElegida, setVista] = useState<Vista>(TOKEN_RESTABLECER ? 'nueva-contrasena' : TOKEN_VERIFICAR ? 'inicio-sesion' : 'inicio')
   // Sin sesión solo se pueden ver las pantallas de acceso
   const vista: Vista = estadoSesion === 'anonimo' && !VISTAS_ACCESO.includes(vistaElegida)
@@ -621,6 +622,35 @@ function App() {
       controlador.abort()
     }
   }, [usuarioId, peticionConSesion])
+
+  // Foto de perfil: si no hay o Storage no responde se muestran las iniciales
+  useEffect(() => {
+    if (usuarioId === undefined) return
+    const controlador = new AbortController()
+    peticionConSesion<{ url: string | null }>('/api/perfil/foto', { senal: controlador.signal })
+      .then((respuesta) => setFotoPerfil(respuesta.url))
+      .catch(() => { if (!controlador.signal.aborted) setFotoPerfil(null) })
+    return () => controlador.abort()
+  }, [usuarioId, peticionConSesion])
+
+  // Los menús de Soporte y de la cuenta se cierran al tocar fuera de ellos o con Escape
+  useEffect(() => {
+    if (!menuAbierto && !ayudaAbierta) return
+    const fuera = (evento: globalThis.PointerEvent) => {
+      const objetivo = evento.target as Element | null
+      if (!objetivo?.closest('.help-wrap')) setAyudaAbierta(false)
+      if (!objetivo?.closest('.account-wrap')) setMenuAbierto(false)
+    }
+    const tecla = (evento: KeyboardEvent) => {
+      if (evento.key === 'Escape') { setAyudaAbierta(false); setMenuAbierto(false) }
+    }
+    document.addEventListener('pointerdown', fuera)
+    document.addEventListener('keydown', tecla)
+    return () => {
+      document.removeEventListener('pointerdown', fuera)
+      document.removeEventListener('keydown', tecla)
+    }
+  }, [menuAbierto, ayudaAbierta])
 
   useEffect(() => {
     if (vista !== 'editor' || !resultado || !canvasEditor.current) return
@@ -1591,7 +1621,17 @@ function App() {
 
   const salir = () => {
     cerrarSesion()
+    setFotoPerfil(null)
     irA('inicio-sesion')
+  }
+
+  // Tras eliminar la cuenta también se borra la copia local de sus análisis en este navegador
+  const cuentaEliminada = () => {
+    registros.forEach((registro) => { void eliminarHistorialLocal(registro.id).catch(() => undefined) })
+    setRegistros([])
+    vaciarFormularioAnalisis()
+    salir()
+    setAvisoAcceso('Tu cuenta se eliminó. Gracias por usar Escala.')
   }
 
   const eliminarRegistro = async () => {
@@ -1718,8 +1758,10 @@ function App() {
             <button className={vista === 'tratamientos' ? 'active' : ''} onClick={abrirTratamientos}><span aria-hidden="true">≋</span>Tratamientos</button>
           </nav>
           <div className="sidebar-profile">
-            <span className="avatar">{iniciales(usuario?.nombre ?? '')}</span>
-            <span><strong>{usuario?.nombre}</strong><small>{usuario?.correo}</small></span>
+            <button className={`sidebar-profile__link${vista === 'perfil' ? ' active' : ''}`} onClick={() => irA('perfil')} title="Ver perfil">
+              <Avatar nombre={usuario?.nombre ?? ''} foto={fotoPerfil} />
+              <span><strong>{usuario?.nombre}</strong><small>{usuario?.correo}</small></span>
+            </button>
             <button onClick={salir} aria-label="Cerrar sesión" title="Cerrar sesión">Salir</button>
           </div>
         </aside>
@@ -1738,9 +1780,9 @@ function App() {
                 <button className="install-trigger" onClick={() => void instalarApp()}>Instalar app</button>
               )}
               <div className="help-wrap">
-                <button className="help-trigger" onClick={() => setAyudaAbierta((abierta) => !abierta)} aria-expanded={ayudaAbierta}>Ayuda</button>
+                <button className="help-trigger" onClick={() => { setAyudaAbierta((abierta) => !abierta); setMenuAbierto(false) }} aria-expanded={ayudaAbierta}>Soporte</button>
                 {ayudaAbierta && (
-                  <div className="help-popover" role="dialog" aria-label="Ayuda">
+                  <div className="help-popover" role="dialog" aria-label="Soporte">
                     <strong>Consejos para la fotografía</strong>
                     <ul>
                       <li>Luz difusa y uniforme, sin reflejos ni sombras.</li>
@@ -1762,21 +1804,29 @@ function App() {
                   </div>
                 )}
               </div>
-              <button className="account-trigger" onClick={() => setMenuAbierto((abierto) => !abierto)} aria-label={`Cuenta de ${usuario?.nombre ?? ''}`} title={usuario?.correo}>{iniciales(usuario?.nombre ?? '')}</button>
-              <button className="menu-trigger" onClick={() => setMenuAbierto((abierto) => !abierto)} aria-expanded={menuAbierto}>
-                Menú <span aria-hidden="true">☰</span>
-              </button>
+              <div className="account-wrap">
+                <button
+                  className="account-trigger"
+                  onClick={() => { setMenuAbierto((abierto) => !abierto); setAyudaAbierta(false) }}
+                  aria-label={`Cuenta de ${usuario?.nombre ?? ''}`}
+                  aria-haspopup="menu"
+                  aria-expanded={menuAbierto}
+                  title={usuario?.correo}
+                >
+                  <Avatar nombre={usuario?.nombre ?? ''} foto={fotoPerfil} className="account-trigger__avatar" />
+                </button>
+                {menuAbierto && (
+                  <div className="menu-popover account-menu" role="menu" aria-label="Cuenta">
+                    <div className="account-menu__head">
+                      <Avatar nombre={usuario?.nombre ?? ''} foto={fotoPerfil} />
+                      <span><strong>{usuario?.nombre}</strong><small>{usuario?.correo}</small></span>
+                    </div>
+                    <button role="menuitem" onClick={() => irA('perfil')}><span aria-hidden="true">◎</span>Ver perfil</button>
+                    <button role="menuitem" className="account-menu__salir" onClick={salir}><span aria-hidden="true">⇥</span>Cerrar sesión</button>
+                  </div>
+                )}
+              </div>
             </div>
-            {menuAbierto && (
-              <nav className="menu-popover" aria-label="Navegación principal">
-                <button onClick={() => irA('inicio')}>Inicio</button>
-                <button onClick={() => irA('historial')}>Historial de análisis</button>
-                <button onClick={() => irA('estadisticas')}>Estadísticas</button>
-                <button onClick={abrirTratamientos}>Tratamientos</button>
-                <button onClick={abrirAnalisis}>{hayAnalisisEnCurso ? 'Continuar análisis' : 'Nuevo análisis'}</button>
-                <button onClick={salir}>Cerrar sesión</button>
-              </nav>
-            )}
           </header>
         )}
 
@@ -2744,7 +2794,22 @@ function App() {
           <section className="record-list">{registrosFiltrados.map((registro) => <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} />)}</section>
         </>
       )}
+
+      {vista === 'perfil' && (
+        <Perfil
+          key={usuario?.id}
+          foto={fotoPerfil}
+          onFoto={setFotoPerfil}
+          totalAnalisis={registros.filter((registro) => registro.serverId).length}
+          onCuentaEliminada={cuentaEliminada}
+        />
+      )}
       </div>
+
+      <footer className={`institutional-footer${esAcceso ? ' institutional-footer--acceso' : ''}`}>
+        <img src={logosTec} alt="Tecnológico Nacional de México · Instituto Tecnológico de Tepic" width="798" height="202" loading="lazy" />
+        {!esAcceso && <small>Proyecto Escala · Instituto Tecnológico de Tepic</small>}
+      </footer>
 
       </section>
 
@@ -2924,61 +2989,6 @@ function CamposAlmacenamiento({
       <button className="button button--secondary" type="button" onClick={onAdministrar}>Administrar tratamientos</button>
     </section>
   )
-}
-
-function CampoAcceso({ etiqueta, error, ayuda, children }: {
-  etiqueta: string
-  error?: string
-  ayuda?: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <label className={`form-field${error ? ' form-field--error' : ''}`}>
-      {etiqueta}
-      {children}
-      {error ? <span className="field-message field-message--error">{error}</span>
-        : ayuda && <span className="field-message">{ayuda}</span>}
-    </label>
-  )
-}
-
-// Campo de contraseña con botón para mostrar u ocultar lo escrito
-function InputContrasena({ name, autoComplete, placeholder, onChange }: {
-  name: string
-  autoComplete: string
-  placeholder: string
-  onChange?: (event: ChangeEvent<HTMLInputElement>) => void
-}) {
-  const [visible, setVisible] = useState(false)
-  return (
-    <span className="password-field">
-      <input type={visible ? 'text' : 'password'} name={name} autoComplete={autoComplete} placeholder={placeholder} onChange={onChange} />
-      <button
-        type="button"
-        className="password-toggle"
-        onClick={() => setVisible((actual) => !actual)}
-        aria-label={visible ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-        aria-pressed={visible}
-      >{visible ? 'Ocultar' : 'Mostrar'}</button>
-    </span>
-  )
-}
-
-// Lista de requisitos que se va marcando mientras se escribe
-function RequisitosContrasena({ contrasena }: { contrasena: string }) {
-  return (
-    <span className="password-rules">
-      {requisitosContrasena(contrasena).lista.map((requisito) => (
-        <span key={requisito.texto} className={requisito.ok ? 'password-rule password-rule--ok' : 'password-rule'}>
-          {requisito.ok ? '✓' : '•'} {requisito.texto}
-        </span>
-      ))}
-    </span>
-  )
-}
-
-function PageHeading({ title, subtitle }: { title: string; subtitle: string }) {
-  return <section className="page-heading"><h1>{title}</h1><p className="page-subtitle">{subtitle}</p></section>
 }
 
 function FruitSelector({ fruto, setFruto }: { fruto: Fruto; setFruto: (fruto: Fruto) => void }) {

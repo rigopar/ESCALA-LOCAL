@@ -32,6 +32,13 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ✅ Listo | DELETE | `/api/analisis/{id}` 🔒 | — | `204`; elimina registro y objetos privados asociados | `401` · `404` · `503` Storage | RF-17 |
 | ✅ Listo | PATCH | `/api/analisis/{id}/resultados` 🔒 | JSON `{resultados}` (máx. 5000; vacío los borra) | `200` `{resultados, resultadosActualizadosEn}`; no reenvía fotos | `401` · `404` no existe o es de otro usuario · `422` | — |
 | ✅ Listo | POST | `/api/analisis/exportar` 🔒 | JSON `{filas: [{id, fruto, tipo_tejido, tratamiento, temperatura_c, dias_almacenamiento, porcentaje, grado, fecha_ms, fecha}]}` (máx. 10 000) | `200` archivo `.xlsx`: hoja Análisis (tabla con formato) y hoja Resumen (daño promedio por tratamiento y por grado con n, desviación estándar muestral, mínimo y máximo, y una gráfica de columnas con barras de ± 1 DE para cada uno) | `401` · `422` datos inválidos | — |
+| ✅ Listo | PATCH | `/api/perfil` 🔒 | JSON `{nombre}` | `200` `UsuarioPublico` | `401` · `422` | — |
+| ✅ Listo | POST | `/api/perfil/correo` 🔒 | JSON `{correo, contrasena}` (contraseña actual) | `200` `{detail, usuario, requiere_verificacion}`; con SMTP el correo nuevo debe verificarse antes del próximo login | `400` contraseña incorrecta o mismo correo · `409` correo en uso · `422` · `429` bloqueado | — |
+| ✅ Listo | POST | `/api/perfil/contrasena` 🔒 | JSON `{actual, nueva}` | `200` `TokenSalida` con un token nuevo; las demás sesiones quedan cerradas | `400` contraseña incorrecta o igual a la actual · `422` · `429` | — |
+| ✅ Listo | POST | `/api/perfil/eliminar` 🔒 | JSON `{contrasena}` | `204`; borra cuenta, análisis, fotos y foto de perfil | `400` · `429` · `503` Storage | — |
+| ✅ Listo | GET | `/api/perfil/foto` 🔒 | — | `200` `{url}` (enlace firmado de 1 h o `null`) | `401` · `503` | — |
+| ✅ Listo | POST | `/api/perfil/foto` 🔒 | multipart `foto` (JPG/PNG/WEBP, máx. 5 MB, mín. 64 px) | `200` `{url}`; se guarda recortada en 320 × 320 | `400` · `413` · `401` · `503` | — |
+| ✅ Listo | DELETE | `/api/perfil/foto` 🔒 | — | `204` | `401` · `503` | — |
 
 `/api/analizar` acepta también el campo antiguo `imagen` por compatibilidad.
 Las rutas de historial usan el esquema aditivo de `backend/storage_analysis.sql`
