@@ -671,11 +671,17 @@ label.button { cursor: pointer; }
 .institutional-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 18px; margin-top: 8px; padding: 18px 16px 22px; border-top: 1px solid var(--line); }
 .institutional-footer img { width: auto; height: 34px; max-width: 100%; }
 .institutional-footer small { color: var(--muted); font-size: 11px; }
-.institutional-footer--acceso { margin: 0; padding: 4px 16px 20px; border: 0; }
-.institutional-footer--acceso img { height: 42px; }
+.institutional-footer--acceso { margin: 0; padding: 6px 16px 22px; border: 0; }
+.credits { color: var(--muted); font-size: 12px; letter-spacing: .01em; text-align: center; }
+.credits strong { color: var(--green-700); font-weight: 700; }
+/* Logos del Tec arriba de las pantallas de acceso */
+.institutional-header { display: flex; justify-content: center; padding: 22px 16px 4px; }
+.institutional-header img { width: min(100%, 360px); height: auto; }
 @media (min-width: 900px) {
   .institutional-footer { justify-content: space-between; padding: 14px clamp(20px, 2.5vw, 38px); }
   .institutional-footer--acceso { justify-content: center; }
+  .institutional-header { padding-top: 0; }
+  .institutional-header img { width: 420px; }
 }
 
 /* --- Mi perfil ----------------------------------------------------------------- */

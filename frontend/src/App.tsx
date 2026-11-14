@@ -333,6 +333,7 @@ if (TOKEN_RESTABLECER) window.history.replaceState(null, '', window.location.pat
 const TOKEN_VERIFICAR = new URLSearchParams(window.location.search).get('verificar')
 if (TOKEN_VERIFICAR) window.history.replaceState(null, '', window.location.pathname)
 const TEXTO_SIN_VERIFICAR = 'Verifica tu correo'
+const AUTORES = ['Germán Díaz', 'Omar Jiménez', 'Rodrigo Parida']
 
 function mensajeDeError(error: unknown) {
   return error instanceof ErrorApi ? error.message : 'Ocurrió un error inesperado. Inténtalo de nuevo.'
@@ -1830,6 +1831,12 @@ function App() {
           </header>
         )}
 
+      {esAcceso && (
+        <header className="institutional-header">
+          <img src={logosTec} alt="Tecnológico Nacional de México · Instituto Tecnológico de Tepic" width="798" height="202" />
+        </header>
+      )}
+
       <div className={`page-content page-content--${vista}`}>
       {vista === 'inicio-sesion' && (
         <section className="card auth-card">
@@ -2807,8 +2814,8 @@ function App() {
       </div>
 
       <footer className={`institutional-footer${esAcceso ? ' institutional-footer--acceso' : ''}`}>
-        <img src={logosTec} alt="Tecnológico Nacional de México · Instituto Tecnológico de Tepic" width="798" height="202" loading="lazy" />
-        {!esAcceso && <small>Proyecto Escala · Instituto Tecnológico de Tepic</small>}
+        {!esAcceso && <img src={logosTec} alt="Tecnológico Nacional de México · Instituto Tecnológico de Tepic" width="798" height="202" loading="lazy" />}
+        <small className="credits"><strong>Escala</strong> by {AUTORES.join(' · ')}</small>
       </footer>
 
       </section>
