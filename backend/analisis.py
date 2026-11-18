@@ -7,13 +7,14 @@ import math
 import re
 import struct
 import uuid
-from datetime import timezone
+from datetime import datetime, timezone
 from pathlib import PurePath
 
 import cv2
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, Field
 from starlette.datastructures import UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -44,6 +45,9 @@ MIMES = {
     ".webp": "image/webp",
 }
 TEJIDOS = {"exterior", "cascara", "pulpa"}
+# Campos de texto opcionales del formulario y su longitud máxima
+TEXTOS_OPCIONALES = {"etiqueta": 60, "comentario_tratamiento": 1000}
+MAX_RESULTADOS = 5000
 
 
 def _numero(datos: dict, clave: str, *, minimo: float = 0) -> float:
@@ -504,6 +508,12 @@ async def _serializar(
         "tratamientoNombre": registro.tratamiento.nombre if registro.tratamiento else None,
         "temperaturaC": float(registro.temperatura_c) if registro.temperatura_c is not None else None,
         "diasAlmacenamiento": registro.dias_almacenamiento,
+        "etiqueta": registro.etiqueta,
+        "comentarioTratamiento": registro.comentario_tratamiento,
+        "resultados": registro.resultados,
+        "resultadosActualizadosEn": (
+            registro.resultados_actualizado_en.isoformat() if registro.resultados_actualizado_en else None
+        ),
         "nivel": registro.nivel,
         "grado": detalle.grado if detalle else None,
         "tipoTejido": detalle.tipo_tejido if detalle else None,
@@ -534,8 +544,12 @@ async def _persistir(
     tratamiento_id: int,
     temperatura_c: float,
     dias_almacenamiento: int,
+    textos: dict[str, str | None] | None = None,
     registro_id: int | None = None,
 ) -> dict:
+    # Solo se actualizan los textos que llegaron en el formulario: un cliente que no los
+    # envía (versión anterior del frontend) no borra la etiqueta ni los comentarios guardados
+    textos = textos or {}
     tratamiento = db.get(Tratamiento, tratamiento_id)
     if tratamiento is None:
         raise HTTPException(422, "Selecciona un tratamiento válido.")
@@ -571,6 +585,7 @@ async def _persistir(
                 tipo_fruto=fruto,
                 porcentaje_danio=resultado["porcentaje"],
                 nivel=resultado["nivel"],
+                **textos,
             )
             db.add(registro)
             db.flush()
@@ -581,6 +596,8 @@ async def _persistir(
             registro.dias_almacenamiento = dias_almacenamiento
             registro.porcentaje_danio = resultado["porcentaje"]
             registro.nivel = resultado["nivel"]
+            for campo, valor in textos.items():
+                setattr(registro, campo, valor)
             db.query(AnalisisVista).filter(AnalisisVista.analisis_id == registro.id).delete()
             db.query(AnalisisDetalle).filter(AnalisisDetalle.analisis_id == registro.id).delete()
             db.flush()
@@ -622,7 +639,7 @@ async def _persistir_desde_formulario(
 ) -> dict:
     async with request.form(
         max_files=2,
-        max_fields=6,
+        max_fields=6 + len(TEXTOS_OPCIONALES),
         max_part_size=MAX_JSON_BYTES,
     ) as formulario:
         campos: dict[str, str] = {}
@@ -648,6 +665,18 @@ async def _persistir_desde_formulario(
         if dias_almacenamiento < 0 or dias_almacenamiento > 2_147_483_647:
             raise HTTPException(422, "Los días de almacenamiento deben ser un entero no negativo.")
 
+        textos: dict[str, str | None] = {}
+        for nombre, maximo in TEXTOS_OPCIONALES.items():
+            valores = formulario.getlist(nombre)
+            if not valores:
+                continue
+            if len(valores) != 1 or not isinstance(valores[0], str):
+                raise HTTPException(400, f"El campo '{nombre}' está repetido o no es texto.")
+            texto = valores[0].strip()
+            if len(texto) > maximo:
+                raise HTTPException(422, f"El campo '{nombre}' admite como máximo {maximo} caracteres.")
+            textos[nombre] = texto or None
+
         archivos = formulario.getlist("imagenes")
         if any(not isinstance(archivo, UploadFile) for archivo in archivos):
             raise HTTPException(400, "Cada archivo debe enviarse en el campo 'imagenes'.")
@@ -662,6 +691,7 @@ async def _persistir_desde_formulario(
             tratamiento_id=tratamiento_id,
             temperatura_c=temperatura_c,
             dias_almacenamiento=dias_almacenamiento,
+            textos=textos,
             registro_id=registro_id,
         )
 
@@ -752,6 +782,36 @@ async def actualizar_analisis(
         usuario=usuario,
         registro_id=analisis_id,
     )
+
+
+class ResultadosEntrada(BaseModel):
+    resultados: str = Field(default="", max_length=MAX_RESULTADOS)
+
+
+@router.patch("/{analisis_id}/resultados", summary="Registrar los resultados obtenidos de un análisis propio")
+def actualizar_resultados(
+    analisis_id: int,
+    entrada: ResultadosEntrada,
+    usuario: Usuario = Depends(get_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    """Guarda o borra (texto vacío) los resultados obtenidos tras el tratamiento.
+    No toca las fotos ni el análisis, por eso no reenvía las imágenes."""
+    registro = db.scalar(
+        select(Analisis).where(Analisis.id == analisis_id, Analisis.usuario_id == usuario.id)
+    )
+    if registro is None:
+        raise HTTPException(404, "El análisis no existe.")
+    texto = entrada.resultados.strip()
+    registro.resultados = texto or None
+    registro.resultados_actualizado_en = datetime.now(timezone.utc) if texto else None
+    db.commit()
+    return {
+        "resultados": registro.resultados,
+        "resultadosActualizadosEn": (
+            registro.resultados_actualizado_en.isoformat() if registro.resultados_actualizado_en else None
+        ),
+    }
 
 
 @router.delete("/{analisis_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Eliminar un análisis propio")

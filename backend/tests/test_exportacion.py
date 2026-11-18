@@ -75,6 +75,9 @@ def test_libro_tiene_dos_hojas_y_dos_graficas_con_barras_de_error():
         assert "Daño promedio por tratamiento (± desviación estándar)" in "".join(
             xlsx.read(n).decode() for n in graficas)
         assert "Sin tratamiento" in textos and "Jitomate · grado 3" in textos
+        # El id interno no se muestra: en su lugar va la etiqueta del fruto
+        assert "Etiqueta del fruto" in textos and "Sin etiqueta" in textos
+        assert "<t>ID</t>" not in textos and "DB-1" not in textos
         # Los números se guardan como números (no como texto): 22.5 °C y 7.07 de desviación
         hoja_datos = xlsx.read("xl/worksheets/sheet1.xml").decode()
         assert "<v>22.5</v>" in hoja_datos

@@ -102,3 +102,40 @@ class TokenSalida(BaseModel):
 class Error(BaseModel):
     """Forma de todas las respuestas de error (se documenta en /docs)."""
     detail: str
+
+
+# --- Perfil -------------------------------------------------------------------
+
+ContrasenaActual = Annotated[str, Field(min_length=1, max_length=200, description="Contraseña actual, para confirmar que es la persona dueña de la cuenta")]
+
+
+class PerfilEntrada(BaseModel):
+    nombre: Nombre = Field(examples=["Ana López"])
+
+
+class CambioCorreoEntrada(BaseModel):
+    correo: Correo = Field(examples=["ana.nuevo@ejemplo.com"])
+    contrasena: ContrasenaActual
+
+    _correo = field_validator("correo")(validar_correo)
+
+
+class CambioContrasenaEntrada(BaseModel):
+    actual: ContrasenaActual
+    nueva: ContrasenaNueva
+
+    _nueva = field_validator("nueva")(validar_contrasena_nueva)
+
+
+class EliminarCuentaEntrada(BaseModel):
+    contrasena: ContrasenaActual
+
+
+class CambioCorreoSalida(BaseModel):
+    detail: str
+    usuario: UsuarioPublico
+    requiere_verificacion: bool = Field(description="Si el correo nuevo debe confirmarse con el enlace enviado antes del próximo inicio de sesión")
+
+
+class FotoPerfil(BaseModel):
+    url: str | None = Field(description="Enlace firmado temporal de la foto, o null si no tiene")

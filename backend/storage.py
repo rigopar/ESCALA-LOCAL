@@ -39,11 +39,13 @@ def _solicitar(
     *,
     contenido: bytes | None = None,
     tipo_contenido: str = "application/json",
+    extra: dict[str, str] | None = None,
 ) -> bytes:
     encabezados = {
         "apikey": clave,
         "Authorization": f"Bearer {clave}",
         "Content-Type": tipo_contenido,
+        **(extra or {}),
     }
     solicitud = Request(url, data=contenido, headers=encabezados, method=metodo)
     try:
@@ -57,7 +59,8 @@ def _solicitar(
         raise HTTPException(503, "No se pudo conectar con Supabase Storage.") from error
 
 
-def subir_objeto(ruta: str, contenido: bytes, tipo_contenido: str) -> None:
+def subir_objeto(ruta: str, contenido: bytes, tipo_contenido: str, *, reemplazar: bool = False) -> None:
+    """Sube un objeto. Con reemplazar=True sobrescribe el que ya exista en esa ruta."""
     base_url, clave, bucket = _configuracion()
     destino = (
         f"{base_url}/storage/v1/object/{quote(bucket, safe='')}/"
@@ -69,6 +72,7 @@ def subir_objeto(ruta: str, contenido: bytes, tipo_contenido: str) -> None:
         clave,
         contenido=contenido,
         tipo_contenido=tipo_contenido,
+        extra={"x-upsert": "true"} if reemplazar else None,
     )
 
 

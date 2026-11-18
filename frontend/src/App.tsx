@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent } from 'react'
 import { reenviarVerificacion, restablecerContrasena, solicitarRecuperacion, verificarCorreo } from './api/auth'
 import { ErrorApi } from './api/cliente'
 import { useAuth } from './auth/contexto'
 import {
-  requisitosContrasena, validarCorreo, validarLogin, validarNuevaContrasena,
+  validarCorreo, validarLogin, validarNuevaContrasena,
   validarRegistro,
   type ErroresFormulario,
 } from './auth/validacion'
+import { Avatar, CampoAcceso, InputContrasena, PageHeading, RequisitosContrasena } from './componentes/Comunes'
+import { Perfil } from './perfil/Perfil'
+import logosTec from './assets/logos-tec.png'
 import './App.css'
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
@@ -40,6 +43,7 @@ type Vista =
   | 'revisa-correo'
   | 'nueva-contrasena'
   | 'editor'
+  | 'perfil'
 
 type VistaAnalisis = {
   porcentaje: number
@@ -98,6 +102,11 @@ type Registro = {
   tratamientoNombre?: string | null
   temperaturaC?: number | null
   diasAlmacenamiento?: number | null
+  // Identificador que el investigador le da a la muestra; el id es interno y no se muestra
+  etiqueta?: string | null
+  comentarioTratamiento?: string | null
+  resultados?: string | null
+  resultadosActualizadosEn?: string | null
   grado?: number
   areaTotalCm2?: number | null
   areaDanioCm2?: number | null
@@ -107,7 +116,15 @@ type Registro = {
   fotos?: string[]
   resultadoCompleto?: Resultado
 }
-type Tratamiento = { id: number; nombre: string }
+// usos = análisis (de todos los usuarios) que lo tienen; un tratamiento en uso no se puede eliminar
+type Tratamiento = { id: number; nombre: string; usos?: number }
+
+// Pantallas del flujo de un análisis: si se sale de ellas a medias, se puede volver sin perder nada
+const VISTAS_ANALISIS: Vista[] = ['captura', 'revision', 'resultado', 'editor']
+
+function etiquetaDe(registro: Registro) {
+  return registro.etiqueta?.trim() || 'Sin etiqueta'
+}
 
 // El navegador avisa que la app se puede instalar con este evento (Chrome, Edge y Android)
 type EventoInstalar = Event & { prompt: () => Promise<void>, userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }
@@ -316,10 +333,7 @@ if (TOKEN_RESTABLECER) window.history.replaceState(null, '', window.location.pat
 const TOKEN_VERIFICAR = new URLSearchParams(window.location.search).get('verificar')
 if (TOKEN_VERIFICAR) window.history.replaceState(null, '', window.location.pathname)
 const TEXTO_SIN_VERIFICAR = 'Verifica tu correo'
-
-function iniciales(nombre: string) {
-  return nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((parte) => parte[0].toUpperCase()).join('')
-}
+const AUTORES = ['Germán Díaz', 'Omar Jiménez', 'Rodrigo Parida']
 
 function mensajeDeError(error: unknown) {
   return error instanceof ErrorApi ? error.message : 'Ocurrió un error inesperado. Inténtalo de nuevo.'
@@ -429,6 +443,7 @@ function FotoEditable({
 
 function App() {
   const { estado: estadoSesion, usuario, iniciarSesion, registrar, cerrarSesion, peticionConSesion } = useAuth()
+  const [fotoPerfil, setFotoPerfil] = useState<string | null>(null)
   const [vistaElegida, setVista] = useState<Vista>(TOKEN_RESTABLECER ? 'nueva-contrasena' : TOKEN_VERIFICAR ? 'inicio-sesion' : 'inicio')
   // Sin sesión solo se pueden ver las pantallas de acceso
   const vista: Vista = estadoSesion === 'anonimo' && !VISTAS_ACCESO.includes(vistaElegida)
@@ -493,6 +508,12 @@ function App() {
   const [tratamientoId, setTratamientoId] = useState('')
   const [temperaturaC, setTemperaturaC] = useState('')
   const [diasAlmacenamiento, setDiasAlmacenamiento] = useState('')
+  const [etiqueta, setEtiqueta] = useState('')
+  const [comentarioTratamiento, setComentarioTratamiento] = useState('')
+  // Última pantalla del análisis en curso, para regresar a ella (por ejemplo desde Tratamientos)
+  const [ultimaVistaAnalisis, setUltimaVistaAnalisis] = useState<Vista>('captura')
+  const [tratamientoEditando, setTratamientoEditando] = useState<{ id: number; nombre: string } | null>(null)
+  const [tratamientoPorEliminar, setTratamientoPorEliminar] = useState<number | null>(null)
   const [mensajeTratamientos, setMensajeTratamientos] = useState('')
   const [paginaHistorial, setPaginaHistorial] = useState(0)
   const [detalleDesdeHistorial, setDetalleDesdeHistorial] = useState(true)
@@ -602,6 +623,35 @@ function App() {
       controlador.abort()
     }
   }, [usuarioId, peticionConSesion])
+
+  // Foto de perfil: si no hay o Storage no responde se muestran las iniciales
+  useEffect(() => {
+    if (usuarioId === undefined) return
+    const controlador = new AbortController()
+    peticionConSesion<{ url: string | null }>('/api/perfil/foto', { senal: controlador.signal })
+      .then((respuesta) => setFotoPerfil(respuesta.url))
+      .catch(() => { if (!controlador.signal.aborted) setFotoPerfil(null) })
+    return () => controlador.abort()
+  }, [usuarioId, peticionConSesion])
+
+  // Los menús de Soporte y de la cuenta se cierran al tocar fuera de ellos o con Escape
+  useEffect(() => {
+    if (!menuAbierto && !ayudaAbierta) return
+    const fuera = (evento: globalThis.PointerEvent) => {
+      const objetivo = evento.target as Element | null
+      if (!objetivo?.closest('.help-wrap')) setAyudaAbierta(false)
+      if (!objetivo?.closest('.account-wrap')) setMenuAbierto(false)
+    }
+    const tecla = (evento: KeyboardEvent) => {
+      if (evento.key === 'Escape') { setAyudaAbierta(false); setMenuAbierto(false) }
+    }
+    document.addEventListener('pointerdown', fuera)
+    document.addEventListener('keydown', tecla)
+    return () => {
+      document.removeEventListener('pointerdown', fuera)
+      document.removeEventListener('keydown', tecla)
+    }
+  }, [menuAbierto, ayudaAbierta])
 
   useEffect(() => {
     if (vista !== 'editor' || !resultado || !canvasEditor.current) return
@@ -720,7 +770,15 @@ function App() {
         promedio: delTipo.length ? delTipo.reduce((suma, r) => suma + r.porcentaje, 0) / delTipo.length : 0,
       }
     })
-    return { total, promedio: promedioFiltrado, mayor, porNivel, porFruto }
+    const conteoTratamientos = new Map<string, number>()
+    registrosEstadisticas.forEach((r) => {
+      const nombre = r.tratamientoNombre?.trim() || 'Sin tratamiento'
+      conteoTratamientos.set(nombre, (conteoTratamientos.get(nombre) ?? 0) + 1)
+    })
+    const porTratamiento = [...conteoTratamientos]
+      .map(([nombre, cantidad]) => ({ nombre, cantidad }))
+      .sort((a, b) => b.cantidad - a.cantidad || a.nombre.localeCompare(b.nombre, 'es'))
+    return { total, promedio: promedioFiltrado, mayor, porNivel, porFruto, porTratamiento }
   }, [registrosEstadisticas])
   const registrosPagina = registrosFiltrados.slice(paginaHistorial * REGISTROS_POR_PAGINA, (paginaHistorial + 1) * REGISTROS_POR_PAGINA)
   const seleccionado = registros.find((registro) => registro.id === registroSeleccionado)
@@ -955,6 +1013,8 @@ function App() {
         tratamientoNombre: tratamientos.find((tratamiento) => tratamiento.id === Number(tratamientoId))?.nombre ?? null,
         temperaturaC: Number(temperaturaC),
         diasAlmacenamiento: Number(diasAlmacenamiento),
+        etiqueta: etiqueta.trim(),
+        comentarioTratamiento: comentarioTratamiento.trim() || null,
         porcentaje: resultadoGuardar.porcentaje,
         nivel: resultadoGuardar.nivel,
         grado: resultadoGuardar.grado,
@@ -978,6 +1038,8 @@ function App() {
       datos.append('tratamiento_id', tratamientoId)
       datos.append('temperatura_c', temperaturaC)
       datos.append('dias_almacenamiento', diasAlmacenamiento)
+      datos.append('etiqueta', etiqueta.trim())
+      datos.append('comentario_tratamiento', comentarioTratamiento.trim())
       // Misma reducción que al analizar: Vercel rechaza peticiones de más de 4.5 MB (error 413).
       for (const archivo of archivos) {
         const { blob } = await prepararParaEnvio(archivo)
@@ -1025,6 +1087,8 @@ function App() {
         setVista('editor')
       } else {
         setRegistroEnEdicion(null)
+        // El análisis quedó guardado: el siguiente "Nuevo análisis" empieza en blanco
+        vaciarFormularioAnalisis()
         setVista('guardado')
       }
     } catch (error) {
@@ -1042,9 +1106,12 @@ function App() {
     try {
       const filas = registrosFiltrados.map((registro) => ({
         id: registro.id,
+        etiqueta: registro.etiqueta ?? null,
         fruto: registro.fruto,
         tipo_tejido: registro.tipoTejido ?? null,
         tratamiento: registro.tratamientoNombre ?? null,
+        comentario_tratamiento: registro.comentarioTratamiento ?? null,
+        resultados: registro.resultados ?? null,
         temperatura_c: registro.temperaturaC ?? null,
         dias_almacenamiento: registro.diasAlmacenamiento ?? null,
         porcentaje: registro.porcentaje,
@@ -1069,7 +1136,8 @@ function App() {
     }
   }
 
-  const iniciarAnalisis = () => {
+  // Deja el formulario de análisis en blanco (fotos, resultado y datos de almacenamiento)
+  const vaciarFormularioAnalisis = () => {
     setVistaPrevia(null)
     setArchivos([])
     setVistasPrevias([])
@@ -1081,16 +1149,46 @@ function App() {
     setTratamientoId('')
     setTemperaturaC('')
     setDiasAlmacenamiento('')
+    setEtiqueta('')
+    setComentarioTratamiento('')
     setCalibraciones([{ cm: '', px: '' }, { cm: '', px: '' }])
+    setUltimaVistaAnalisis('captura')
+  }
+
+  // Empieza un análisis desde cero (descarta el que esté en curso)
+  const iniciarAnalisis = () => {
+    vaciarFormularioAnalisis()
     setAvisoAnalisis('')
     setMensajeError('')
     setVista('captura')
     setMenuAbierto(false)
   }
 
+  // Hay un análisis sin guardar si ya se cargó una foto o se escribió algún dato
+  const hayAnalisisEnCurso = archivos.length > 0 || resultado !== null || registroEnEdicion !== null
+    || Boolean(etiqueta.trim() || comentarioTratamiento.trim() || tratamientoId || temperaturaC || diasAlmacenamiento)
+
+  // Botones de navegación "Nuevo análisis": si hay uno a medias, regresa a él en lugar de borrarlo
+  const abrirAnalisis = () => {
+    if (!hayAnalisisEnCurso) {
+      iniciarAnalisis()
+      return
+    }
+    setVista(ultimaVistaAnalisis)
+    setMenuAbierto(false)
+  }
+
   const validarDatosAlmacenamiento = () => {
     const temperatura = Number(temperaturaC)
     const dias = Number(diasAlmacenamiento)
+    if (!etiqueta.trim()) {
+      setMensajeError('Escribe la etiqueta del fruto para identificar la muestra.')
+      return false
+    }
+    if (etiqueta.trim().length > 60 || comentarioTratamiento.trim().length > 1000) {
+      setMensajeError('La etiqueta admite 60 caracteres y los comentarios 1000.')
+      return false
+    }
     if (!tratamientoId || !tratamientos.some((tratamiento) => tratamiento.id === Number(tratamientoId))) {
       setMensajeError('Selecciona un tratamiento antes de continuar.')
       return false
@@ -1114,13 +1212,58 @@ function App() {
         metodo: 'POST',
         cuerpo: { nombre: tratamientoNombreNuevo },
       })
-      setTratamientos((actuales) => [...actuales, creado].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')))
+      setTratamientos((actuales) => [...actuales, { usos: 0, ...creado }].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')))
       setTratamientoNombreNuevo('')
       setTratamientoId(String(creado.id))
       setMensajeTratamientos(`Tratamiento "${creado.nombre}" agregado.`)
     } catch (error) {
       setMensajeTratamientos(error instanceof Error ? error.message : 'No se pudo agregar el tratamiento.')
     }
+  }
+
+  const guardarEdicionTratamiento = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!tratamientoEditando) return
+    setMensajeTratamientos('')
+    try {
+      const editado = await peticionConSesion<Tratamiento>(`/api/tratamientos/${tratamientoEditando.id}`, {
+        metodo: 'PATCH',
+        cuerpo: { nombre: tratamientoEditando.nombre },
+      })
+      setTratamientos((actuales) => actuales.map((t) => t.id === editado.id ? editado : t).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')))
+      // Los análisis que lo usan muestran el nombre corregido
+      setRegistros((actuales) => actuales.map((r) => r.tratamientoId === editado.id ? { ...r, tratamientoNombre: editado.nombre } : r))
+      setTratamientoEditando(null)
+      setMensajeTratamientos(`Tratamiento "${editado.nombre}" actualizado.`)
+    } catch (error) {
+      setMensajeTratamientos(error instanceof Error ? error.message : 'No se pudo actualizar el tratamiento.')
+    }
+  }
+
+  const eliminarTratamiento = async (tratamiento: Tratamiento) => {
+    setMensajeTratamientos('')
+    try {
+      await peticionConSesion<null>(`/api/tratamientos/${tratamiento.id}`, { metodo: 'DELETE' })
+      setTratamientos((actuales) => actuales.filter((t) => t.id !== tratamiento.id))
+      if (tratamientoId === String(tratamiento.id)) setTratamientoId('')
+      setMensajeTratamientos(`Tratamiento "${tratamiento.nombre}" eliminado.`)
+    } catch (error) {
+      setMensajeTratamientos(error instanceof Error ? error.message : 'No se pudo eliminar el tratamiento.')
+    } finally {
+      setTratamientoPorEliminar(null)
+    }
+  }
+
+  // Resultados obtenidos tras el tratamiento: se guardan aparte, sin reenviar las fotos
+  const guardarResultados = async (registro: Registro, texto: string) => {
+    if (!registro.serverId) throw new Error('Este análisis no está guardado en el servidor.')
+    const respuesta = await peticionConSesion<{ resultados: string | null; resultadosActualizadosEn: string | null }>(
+      `/api/analisis/${registro.serverId}/resultados`,
+      { metodo: 'PATCH', cuerpo: { resultados: texto } },
+    )
+    const actualizado: Registro = { ...registro, ...respuesta }
+    setRegistros((actuales) => actuales.map((r) => r.id === registro.id ? actualizado : r))
+    if (registroEnCacheLocal(registro)) await guardarHistorialLocal(actualizado)
   }
 
   const repetirCaptura = () => {
@@ -1222,6 +1365,8 @@ function App() {
       setTratamientoId(completo.tratamientoId ? String(completo.tratamientoId) : '')
       setTemperaturaC(completo.temperaturaC === null || completo.temperaturaC === undefined ? '' : String(completo.temperaturaC))
       setDiasAlmacenamiento(completo.diasAlmacenamiento === null || completo.diasAlmacenamiento === undefined ? '' : String(completo.diasAlmacenamiento))
+      setEtiqueta(completo.etiqueta ?? '')
+      setComentarioTratamiento(completo.comentarioTratamiento ?? '')
       setArchivos(fotos.map(dataUrlComoArchivo))
       setVistasPrevias(fotos)
       setVistaPrevia(fotos[0])
@@ -1458,6 +1603,7 @@ function App() {
   }
 
   const irA = (destino: Vista) => {
+    if (VISTAS_ANALISIS.includes(vista)) setUltimaVistaAnalisis(vista)
     setVista(destino)
     setMenuAbierto(false)
     setErrorAcceso('')
@@ -1467,12 +1613,26 @@ function App() {
   }
 
   const abrirTratamientos = () => {
+    setTratamientoEditando(null)
+    setTratamientoPorEliminar(null)
     irA('tratamientos')
+    // Se recarga la lista para que el número de usos esté al día
+    peticionConSesion<Tratamiento[]>('/api/tratamientos').then(setTratamientos).catch(() => undefined)
   }
 
   const salir = () => {
     cerrarSesion()
+    setFotoPerfil(null)
     irA('inicio-sesion')
+  }
+
+  // Tras eliminar la cuenta también se borra la copia local de sus análisis en este navegador
+  const cuentaEliminada = () => {
+    registros.forEach((registro) => { void eliminarHistorialLocal(registro.id).catch(() => undefined) })
+    setRegistros([])
+    vaciarFormularioAnalisis()
+    salir()
+    setAvisoAcceso('Tu cuenta se eliminó. Gracias por usar Escala.')
   }
 
   const eliminarRegistro = async () => {
@@ -1593,14 +1753,16 @@ function App() {
           <p className="sidebar-caption">LABORATORIO / ESCALA</p>
           <nav className="sidebar-nav" aria-label="Navegación principal">
             <button className={vista === 'inicio' ? 'active' : ''} onClick={() => irA('inicio')}><span aria-hidden="true">⌂</span>Inicio</button>
-            <button className="sidebar-primary" onClick={iniciarAnalisis}><span aria-hidden="true">＋</span>Nuevo análisis</button>
+            <button className="sidebar-primary" onClick={abrirAnalisis}><span aria-hidden="true">＋</span>{hayAnalisisEnCurso ? 'Continuar análisis' : 'Nuevo análisis'}</button>
             <button className={vista === 'historial' || vista === 'detalle' || vista === 'exportacion' ? 'active' : ''} onClick={() => irA('historial')}><span aria-hidden="true">▤</span>Historial</button>
             <button className={vista === 'estadisticas' ? 'active' : ''} onClick={() => irA('estadisticas')}><span aria-hidden="true">▥</span>Estadísticas</button>
             <button className={vista === 'tratamientos' ? 'active' : ''} onClick={abrirTratamientos}><span aria-hidden="true">≋</span>Tratamientos</button>
           </nav>
           <div className="sidebar-profile">
-            <span className="avatar">{iniciales(usuario?.nombre ?? '')}</span>
-            <span><strong>{usuario?.nombre}</strong><small>{usuario?.correo}</small></span>
+            <button className={`sidebar-profile__link${vista === 'perfil' ? ' active' : ''}`} onClick={() => irA('perfil')} title="Ver perfil">
+              <Avatar nombre={usuario?.nombre ?? ''} foto={fotoPerfil} />
+              <span><strong>{usuario?.nombre}</strong><small>{usuario?.correo}</small></span>
+            </button>
             <button onClick={salir} aria-label="Cerrar sesión" title="Cerrar sesión">Salir</button>
           </div>
         </aside>
@@ -1619,9 +1781,9 @@ function App() {
                 <button className="install-trigger" onClick={() => void instalarApp()}>Instalar app</button>
               )}
               <div className="help-wrap">
-                <button className="help-trigger" onClick={() => setAyudaAbierta((abierta) => !abierta)} aria-expanded={ayudaAbierta}>Ayuda</button>
+                <button className="help-trigger" onClick={() => { setAyudaAbierta((abierta) => !abierta); setMenuAbierto(false) }} aria-expanded={ayudaAbierta}>Soporte</button>
                 {ayudaAbierta && (
-                  <div className="help-popover" role="dialog" aria-label="Ayuda">
+                  <div className="help-popover" role="dialog" aria-label="Soporte">
                     <strong>Consejos para la fotografía</strong>
                     <ul>
                       <li>Luz difusa y uniforme, sin reflejos ni sombras.</li>
@@ -1643,23 +1805,37 @@ function App() {
                   </div>
                 )}
               </div>
-              <button className="account-trigger" onClick={() => setMenuAbierto((abierto) => !abierto)} aria-label={`Cuenta de ${usuario?.nombre ?? ''}`} title={usuario?.correo}>{iniciales(usuario?.nombre ?? '')}</button>
-              <button className="menu-trigger" onClick={() => setMenuAbierto((abierto) => !abierto)} aria-expanded={menuAbierto}>
-                Menú <span aria-hidden="true">☰</span>
-              </button>
+              <div className="account-wrap">
+                <button
+                  className="account-trigger"
+                  onClick={() => { setMenuAbierto((abierto) => !abierto); setAyudaAbierta(false) }}
+                  aria-label={`Cuenta de ${usuario?.nombre ?? ''}`}
+                  aria-haspopup="menu"
+                  aria-expanded={menuAbierto}
+                  title={usuario?.correo}
+                >
+                  <Avatar nombre={usuario?.nombre ?? ''} foto={fotoPerfil} className="account-trigger__avatar" />
+                </button>
+                {menuAbierto && (
+                  <div className="menu-popover account-menu" role="menu" aria-label="Cuenta">
+                    <div className="account-menu__head">
+                      <Avatar nombre={usuario?.nombre ?? ''} foto={fotoPerfil} />
+                      <span><strong>{usuario?.nombre}</strong><small>{usuario?.correo}</small></span>
+                    </div>
+                    <button role="menuitem" onClick={() => irA('perfil')}><span aria-hidden="true">◎</span>Ver perfil</button>
+                    <button role="menuitem" className="account-menu__salir" onClick={salir}><span aria-hidden="true">⇥</span>Cerrar sesión</button>
+                  </div>
+                )}
+              </div>
             </div>
-            {menuAbierto && (
-              <nav className="menu-popover" aria-label="Navegación principal">
-                <button onClick={() => irA('inicio')}>Inicio</button>
-                <button onClick={() => irA('historial')}>Historial de análisis</button>
-                <button onClick={() => irA('estadisticas')}>Estadísticas</button>
-                <button onClick={abrirTratamientos}>Tratamientos</button>
-                <button onClick={iniciarAnalisis}>Nuevo análisis</button>
-                <button onClick={salir}>Cerrar sesión</button>
-              </nav>
-            )}
           </header>
         )}
+
+      {esAcceso && (
+        <header className="institutional-header">
+          <img src={logosTec} alt="Tecnológico Nacional de México · Instituto Tecnológico de Tepic" width="798" height="202" />
+        </header>
+      )}
 
       <div className={`page-content page-content--${vista}`}>
       {vista === 'inicio-sesion' && (
@@ -1816,7 +1992,7 @@ function App() {
               <section className="card callout home-callout">
                 <h2>Completa las vistas requeridas</h2>
                 <p>Captura los lados del fruto y revisa sus daños superficiales.</p>
-                <button className="button button--primary" onClick={iniciarAnalisis}>＋ Nuevo análisis</button>
+                <button className="button button--primary" onClick={abrirAnalisis}>{hayAnalisisEnCurso ? 'Continuar análisis' : '＋ Nuevo análisis'}</button>
               </section>
               <div className="action-stack home-actions">
                 <button className="button button--secondary" onClick={() => irA('historial')}>Consultar historial</button>
@@ -1846,7 +2022,7 @@ function App() {
             </section>
             <section className="card last-analysis home-last-analysis">
               <h2>Últimos análisis</h2>
-              {registros.slice(0, 3).map((registro) => <p key={registro.id}>{registro.id} · {registro.fruto} · {registro.porcentaje.toFixed(2)} %</p>)}
+              {registros.slice(0, 3).map((registro) => <p key={registro.id}>{etiquetaDe(registro)} · {registro.fruto} · {registro.porcentaje.toFixed(2)} %</p>)}
               {!registros.length && <p>Aún no hay resultados para mostrar.</p>}
             </section>
           </div>
@@ -1856,6 +2032,12 @@ function App() {
       {vista === 'captura' && (
         <>
           <PageHeading title="Captura de muestra" subtitle="Selecciona fruto y tipo de tejido; carga las vistas requeridas para el análisis." />
+          {hayAnalisisEnCurso && !registroEnEdicion && (
+            <div className="draft-bar">
+              <span>Tienes un análisis en curso; tus fotos y datos se conservan aunque cambies de sección.</span>
+              <button className="button button--secondary" type="button" onClick={iniciarAnalisis}>Descartar y empezar de nuevo</button>
+            </div>
+          )}
           <FruitSelector fruto={fruto} setFruto={(nuevoFruto) => {
             setFruto(nuevoFruto)
             setTejido(nuevoFruto === 'jitomate' ? 'exterior' : 'cascara')
@@ -1944,6 +2126,10 @@ function App() {
                 onTemperatura={(valor) => setTemperaturaC(valor)}
                 diasAlmacenamiento={diasAlmacenamiento}
                 onDias={(valor) => setDiasAlmacenamiento(valor)}
+                etiqueta={etiqueta}
+                onEtiqueta={setEtiqueta}
+                comentario={comentarioTratamiento}
+                onComentario={setComentarioTratamiento}
                 onAdministrar={abrirTratamientos}
               />
               <section className="card">
@@ -2016,6 +2202,10 @@ function App() {
                 onTemperatura={setTemperaturaC}
                 diasAlmacenamiento={diasAlmacenamiento}
                 onDias={setDiasAlmacenamiento}
+                etiqueta={etiqueta}
+                onEtiqueta={setEtiqueta}
+                comentario={comentarioTratamiento}
+                onComentario={setComentarioTratamiento}
                 onAdministrar={abrirTratamientos}
               />
               {mensajeError && <div className="notice notice--error" role="alert">{mensajeError}</div>}
@@ -2203,6 +2393,10 @@ function App() {
                   onTemperatura={setTemperaturaC}
                   diasAlmacenamiento={diasAlmacenamiento}
                   onDias={setDiasAlmacenamiento}
+                  etiqueta={etiqueta}
+                  onEtiqueta={setEtiqueta}
+                  comentario={comentarioTratamiento}
+                  onComentario={setComentarioTratamiento}
                   onAdministrar={abrirTratamientos}
                 />
                 <section className="card editor-photos">
@@ -2253,10 +2447,10 @@ function App() {
           <section className="card saved-card">
             <div className="auth-success-icon" aria-hidden="true">✓</div>
             <h2>Guardado correcto</h2>
-            <p>El registro {seleccionado.id} está disponible en tu historial.</p>
+            <p>La muestra “{etiquetaDe(seleccionado)}” está disponible en tu historial.</p>
             <ResultMetric registro={seleccionado} />
           </section>
-          <button className="button button--primary button--wide" onClick={() => irARegistro(seleccionado, false)}>Ver detalle del análisis</button>
+          <button className="button button--primary button--wide" onClick={() => irARegistro(seleccionado, false)}>Ver detalle y registrar resultados</button>
           <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Ir al historial</button>
           <button className="button button--secondary button--wide" onClick={iniciarAnalisis}>Nuevo análisis</button>
         </>
@@ -2266,6 +2460,10 @@ function App() {
         <>
           <PageHeading title={registrosFiltrados.length ? 'Historial de análisis' : 'Historial vacío'} subtitle="Consulta y edita tus análisis guardados." />
           {mensajeError && <div className="notice notice--warning" role="status">{mensajeError}</div>}
+          <div className="page-toolbar">
+            {errorExportacion && <div className="notice notice--error" role="alert">{errorExportacion}</div>}
+            <button className="button button--primary" onClick={() => void exportar()} disabled={!registrosFiltrados.length || exportando}>{exportando ? 'Generando Excel…' : 'Exportar a Excel'}</button>
+          </div>
           <section className="card filter-card">
             <FiltrosRegistros
               busqueda={busquedaHistorial} onBusqueda={setBusquedaHistorial}
@@ -2275,16 +2473,20 @@ function App() {
               onHasta={(valor) => { setFechaHasta(valor); setPaginaHistorial(0) }}
               onLimpiar={() => { setBusquedaHistorial(''); setFiltroFruto('todos'); setFechaDesde(''); setFechaHasta(''); setPaginaHistorial(0) }}
             />
-            <button className="button button--primary" onClick={() => void exportar()} disabled={!registrosFiltrados.length || exportando}>{exportando ? 'Generando Excel…' : 'Exportar Excel'}</button>
-            {errorExportacion && <div className="notice notice--error" role="alert">{errorExportacion}</div>}
           </section>
           <div className="history-results">
             {registrosFiltrados.length ? (
               <section className="record-list">
                 {registrosPagina.map((registro) => <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} onEdit={() => editarRegistro(registro)} />)}
-                <small>{paginaHistorial * REGISTROS_POR_PAGINA + 1}–{Math.min((paginaHistorial + 1) * REGISTROS_POR_PAGINA, registrosFiltrados.length)} de {registrosFiltrados.length} muestras</small>
-                {registrosFiltrados.length > (paginaHistorial + 1) * REGISTROS_POR_PAGINA && <button className="button button--secondary" onClick={() => setPaginaHistorial((pagina) => pagina + 1)}>Siguiente página</button>}
-                {paginaHistorial > 0 && <button className="button button--secondary" onClick={() => setPaginaHistorial((pagina) => pagina - 1)}>Página anterior</button>}
+                <Paginador
+                  pagina={paginaHistorial}
+                  total={registrosFiltrados.length}
+                  porPagina={REGISTROS_POR_PAGINA}
+                  onCambiar={(pagina) => {
+                    setPaginaHistorial(pagina)
+                    document.querySelector('.history-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }}
+                />
               </section>
             ) : (
               <section className="card empty-card">
@@ -2300,6 +2502,12 @@ function App() {
       {vista === 'tratamientos' && (
         <>
           <PageHeading title="Tratamientos" subtitle="Administra las opciones compartidas que se seleccionan al registrar una muestra." />
+          {hayAnalisisEnCurso && (
+            <div className="draft-bar">
+              <span>Tu análisis en curso se conserva. Al agregar un tratamiento quedará seleccionado en él.</span>
+              <button className="button button--primary" type="button" onClick={() => setVista(ultimaVistaAnalisis)}>← Volver al análisis</button>
+            </div>
+          )}
           {mensajeTratamientos && <div className={`notice ${mensajeTratamientos.startsWith('Tratamiento "') ? 'notice--success' : 'notice--error'}`} role="status">{mensajeTratamientos}</div>}
           <section className="card treatment-create">
             <h2>Agregar tratamiento</h2>
@@ -2318,7 +2526,7 @@ function App() {
               </label>
               <button className="button button--primary" type="submit" disabled={!tratamientoNombreNuevo.trim()}>Agregar tratamiento</button>
             </form>
-            <small>Los nombres deben ser únicos. Los tratamientos ya usados se conservan para mantener el historial.</small>
+            <small>Los nombres deben ser únicos. Un tratamiento usado en algún análisis se puede editar, pero no eliminar, para no alterar el historial.</small>
           </section>
           <section className="card treatment-table-card">
             <div className="treatment-table-heading">
@@ -2330,11 +2538,50 @@ function App() {
             {tratamientosFiltrados.length ? (
               <div className="responsive-table">
                 <table>
-                  <thead><tr><th>ID</th><th>Nombre</th></tr></thead>
+                  <thead><tr><th>Nombre</th><th title="Análisis (de todos los usuarios) que usan este tratamiento">Usos</th><th>Acciones</th></tr></thead>
                   <tbody>
-                    {tratamientosFiltrados.map((tratamiento) => (
-                      <tr key={tratamiento.id}><td>{tratamiento.id}</td><td>{tratamiento.nombre}</td></tr>
-                    ))}
+                    {tratamientosFiltrados.map((tratamiento) => {
+                      const usos = tratamiento.usos ?? 0
+                      if (tratamientoEditando?.id === tratamiento.id) {
+                        return (
+                          <tr key={tratamiento.id}>
+                            <td colSpan={3}>
+                              <form className="treatment-edit" onSubmit={(event) => void guardarEdicionTratamiento(event)}>
+                                <label className="form-field">Nombre del tratamiento
+                                  <input type="text" maxLength={100} required autoFocus value={tratamientoEditando.nombre}
+                                    onChange={(event) => setTratamientoEditando({ id: tratamiento.id, nombre: event.target.value })} />
+                                </label>
+                                <button className="button button--primary" type="submit" disabled={!tratamientoEditando.nombre.trim()}>Guardar</button>
+                                <button className="button button--secondary" type="button" onClick={() => setTratamientoEditando(null)}>Cancelar</button>
+                              </form>
+                              {usos > 0 && <small className="field-message">El nombre nuevo se verá en los {usos} análisis que lo usan.</small>}
+                            </td>
+                          </tr>
+                        )
+                      }
+                      return (
+                        <tr key={tratamiento.id}>
+                          <td>{tratamiento.nombre}</td>
+                          <td>{usos}</td>
+                          <td>
+                            {tratamientoPorEliminar === tratamiento.id ? (
+                              <div className="treatment-actions">
+                                <span>¿Eliminar?</span>
+                                <button className="button button--danger" type="button" onClick={() => void eliminarTratamiento(tratamiento)}>Sí, eliminar</button>
+                                <button className="button button--secondary" type="button" onClick={() => setTratamientoPorEliminar(null)}>Cancelar</button>
+                              </div>
+                            ) : (
+                              <div className="treatment-actions">
+                                <button className="button button--secondary" type="button" onClick={() => { setTratamientoPorEliminar(null); setTratamientoEditando({ id: tratamiento.id, nombre: tratamiento.nombre }) }}>Editar</button>
+                                <button className="button button--danger" type="button" disabled={usos > 0}
+                                  title={usos > 0 ? `No se puede eliminar: se usa en ${usos} análisis` : undefined}
+                                  onClick={() => { setTratamientoEditando(null); setTratamientoPorEliminar(tratamiento.id) }}>Eliminar</button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -2347,7 +2594,7 @@ function App() {
 
       {vista === 'detalle' && seleccionado && (
         <>
-          <PageHeading title="Detalle de registro" subtitle={`Muestra ${seleccionado.id} · ${fechaLegible(seleccionado)}`} />
+          <PageHeading title="Detalle de registro" subtitle={`Muestra ${etiquetaDe(seleccionado)} · ${fechaLegible(seleccionado)}`} />
           <div className="detail-layout">
             <section className="card detail-images">
               <h2>{seleccionado.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {seleccionado.tipoTejido === 'pulpa' ? 'Pulpa' : seleccionado.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</h2>
@@ -2374,13 +2621,19 @@ function App() {
                 <p>Tamaño: {seleccionado.calibracionDisponible ? `${seleccionado.tamanoAnchoCm} × ${seleccionado.tamanoAltoCm} cm` : 'Sin calibrar'}</p>
                 <p>Área total: {seleccionado.calibracionDisponible ? `${seleccionado.areaTotalCm2} cm²` : 'Sin calibrar'}</p>
                 <p>Área dañada: {seleccionado.calibracionDisponible ? `${seleccionado.areaDanioCm2} cm²` : 'Sin calibrar'}</p>
+              </section>
+              <section className="card">
+                <h2>Datos de almacenamiento</h2>
+                <p>Etiqueta del fruto: {etiquetaDe(seleccionado)}</p>
                 <p>Tratamiento: {seleccionado.tratamientoNombre ?? 'Sin especificar'}</p>
-                <p>Temperatura de la foto: {seleccionado.temperaturaC === null || seleccionado.temperaturaC === undefined ? 'Sin especificar' : `${seleccionado.temperaturaC} °C`}</p>
+                {seleccionado.comentarioTratamiento && <p className="multiline-text">Comentarios: {seleccionado.comentarioTratamiento}</p>}
+                <p>Temperatura del fruto: {seleccionado.temperaturaC === null || seleccionado.temperaturaC === undefined ? 'Sin especificar' : `${seleccionado.temperaturaC} °C`}</p>
                 <p>Días de almacenamiento: {seleccionado.diasAlmacenamiento ?? 'Sin especificar'}</p>
               </section>
+              <ResultadosObtenidos key={seleccionado.id} registro={seleccionado} onGuardar={(texto) => guardarResultados(seleccionado, texto)} />
               <button className="button button--primary button--wide" onClick={() => editarRegistro(seleccionado)}>Editar análisis</button>
               {detalleDesdeHistorial && <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Volver al historial</button>}
-              <button className="button button--primary button--wide" onClick={iniciarAnalisis}>Nuevo análisis</button>
+              <button className="button button--primary button--wide" onClick={abrirAnalisis}>{hayAnalisisEnCurso ? 'Continuar análisis' : 'Nuevo análisis'}</button>
               <button className="button button--danger button--wide" onClick={() => irA('confirmar-eliminacion')}>Eliminar registro</button>
             </div>
           </div>
@@ -2390,7 +2643,7 @@ function App() {
       {vista === 'confirmar-eliminacion' && seleccionado && (
         <section className="card confirmation-card">
           <span className="confirmation-icon" aria-hidden="true">!</span>
-          <PageHeading title="¿Eliminar este registro?" subtitle={`Se eliminará la muestra ${seleccionado.id} del historial local.`} />
+          <PageHeading title="¿Eliminar este registro?" subtitle={`Se eliminará la muestra ${etiquetaDe(seleccionado)} del historial.`} />
           <p>Esta acción no se puede deshacer.</p>
           <button className="button button--danger" onClick={eliminarRegistro}>Eliminar registro</button>
           <button className="button button--secondary" onClick={() => irA('detalle')}>Cancelar</button>
@@ -2421,6 +2674,17 @@ function App() {
                     <span>{tipo === 'jitomate' ? '🍅 Jitomate' : '🥑 Aguacate'} · {cantidad} {cantidad === 1 ? 'muestra' : 'muestras'}</span>
                     <strong>{cantidad ? `${promedio.toFixed(2)} %` : 'Sin datos'}</strong>
                     <div className="result-bar"><span style={{ width: `${cantidad ? Math.min(promedio, 100) : 0}%` }} /></div>
+                  </div>
+                ))}
+              </section>
+              <section className="card">
+                <h2>Uso de tratamientos</h2>
+                <p className="helper-text">Cantidad de veces que se ha usado cada tratamiento en las muestras filtradas.</p>
+                {estadisticas.porTratamiento.map(({ nombre, cantidad }) => (
+                  <div className="stat-row" key={nombre}>
+                    <span>{nombre}</span>
+                    <strong>{cantidad} {cantidad === 1 ? 'vez' : 'veces'}</strong>
+                    <div className="result-bar"><span style={{ width: `${100 * cantidad / estadisticas.total}%` }} /></div>
                   </div>
                 ))}
               </section>
@@ -2537,14 +2801,30 @@ function App() {
           <section className="record-list">{registrosFiltrados.map((registro) => <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} />)}</section>
         </>
       )}
+
+      {vista === 'perfil' && (
+        <Perfil
+          key={usuario?.id}
+          foto={fotoPerfil}
+          onFoto={setFotoPerfil}
+          totalAnalisis={registros.filter((registro) => registro.serverId).length}
+          onCuentaEliminada={cuentaEliminada}
+        />
+      )}
       </div>
+
+      <footer className={`institutional-footer${esAcceso ? ' institutional-footer--acceso' : ''}`}>
+        <small className="credits"><strong>Escala</strong> by {AUTORES.join(' · ')}</small>
+        {!esAcceso && <img src={logosTec} alt="Tecnológico Nacional de México · Instituto Tecnológico de Tepic" width="798" height="202" loading="lazy" />}
+        {!esAcceso && <small className="footer-institucion">Proyecto Escala · Instituto Tecnológico de Tepic</small>}
+      </footer>
 
       </section>
 
       {!esAcceso && (
         <nav className="mobile-nav" aria-label="Navegación principal">
           <button className={vista === 'inicio' ? 'active' : ''} onClick={() => irA('inicio')}><span aria-hidden="true">⌂</span>Inicio</button>
-          <button className={vista === 'captura' || vista === 'revision' ? 'active' : ''} onClick={iniciarAnalisis}><span aria-hidden="true">＋</span>Capturar</button>
+          <button className={vista === 'captura' || vista === 'revision' ? 'active' : ''} onClick={abrirAnalisis}><span aria-hidden="true">＋</span>Capturar</button>
           <button className={vista === 'historial' || vista === 'detalle' || vista === 'guardado' ? 'active' : ''} onClick={() => irA('historial')}><span aria-hidden="true">▤</span>Historial</button>
           <button className={vista === 'estadisticas' ? 'active' : ''} onClick={() => irA('estadisticas')}><span aria-hidden="true">▥</span>Datos</button>
           <button className={vista === 'tratamientos' ? 'active' : ''} onClick={abrirTratamientos}><span aria-hidden="true">≋</span>Tratam.</button>
@@ -2563,7 +2843,7 @@ function filtrarRegistros(registros: Registro[], fruto: 'todos' | Fruto, desde: 
     (fruto === 'todos' || registro.fruto === fruto)
     && (!registro.fechaMs || (registro.fechaMs >= inicio && registro.fechaMs <= fin))
     && (!consulta || [
-      registro.id,
+      registro.etiqueta,
       registro.fruto,
       registro.tipoTejido,
       registro.tratamientoNombre,
@@ -2588,8 +2868,8 @@ function FiltrosRegistros({ busqueda, onBusqueda, fruto, desde, hasta, onFruto, 
   const hayFiltros = Boolean(busqueda || fruto !== 'todos' || desde || hasta)
   return (
     <div className="filters-row">
-      <label>Buscar muestra
-        <input type="search" value={busqueda} onChange={(e) => onBusqueda(e.target.value)} placeholder="ID, fruto, tratamiento…" aria-label="Buscar análisis" />
+      <label>Etiqueta del fruto
+        <input type="search" value={busqueda} onChange={(e) => onBusqueda(e.target.value)} placeholder="Etiqueta, fruto o tratamiento…" aria-label="Buscar por etiqueta del fruto" />
       </label>
       <label>Fecha inicial <input type="date" value={desde} max={hasta || undefined} onChange={(e) => onDesde(e.target.value)} aria-label="Fecha inicial" /></label>
       <label>Fecha final <input type="date" value={hasta} min={desde || undefined} onChange={(e) => onHasta(e.target.value)} aria-label="Fecha final" /></label>
@@ -2600,9 +2880,82 @@ function FiltrosRegistros({ busqueda, onBusqueda, fruto, desde, hasta, onFruto, 
   )
 }
 
+// Resultados obtenidos tras aplicar el tratamiento. Vive en el detalle de la muestra porque
+// los resultados se conocen después del análisis y se escriben viendo las fotos y el daño.
+function ResultadosObtenidos({ registro, onGuardar }: { registro: Registro; onGuardar: (texto: string) => Promise<void> }) {
+  const [editando, setEditando] = useState(false)
+  const [texto, setTexto] = useState(registro.resultados ?? '')
+  const [guardando, setGuardando] = useState(false)
+  const [error, setError] = useState('')
+  const guardar = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setGuardando(true)
+    setError('')
+    try {
+      await onGuardar(texto)
+      setEditando(false)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudieron guardar los resultados.')
+    } finally {
+      setGuardando(false)
+    }
+  }
+  const actualizado = registro.resultadosActualizadosEn
+    ? new Date(registro.resultadosActualizadosEn).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })
+    : null
+  return (
+    <section className="card results-card">
+      <h2>Resultados obtenidos</h2>
+      {editando ? (
+        <form onSubmit={(event) => void guardar(event)}>
+          <label className="form-field">Describe lo observado después del tratamiento
+            <textarea rows={6} maxLength={5000} autoFocus value={texto} onChange={(event) => setTexto(event.target.value)}
+              placeholder="Ej. Tras 7 días a 4 °C, las manchas no avanzaron; la firmeza se mantuvo frente al control." />
+            <small className="field-message">{texto.length}/5000</small>
+          </label>
+          {error && <div className="notice notice--error" role="alert">{error}</div>}
+          <div className="treatment-actions">
+            <button className="button button--primary" type="submit" disabled={guardando}>{guardando ? 'Guardando…' : 'Guardar resultados'}</button>
+            <button className="button button--secondary" type="button" disabled={guardando} onClick={() => { setTexto(registro.resultados ?? ''); setError(''); setEditando(false) }}>Cancelar</button>
+          </div>
+        </form>
+      ) : registro.resultados ? (
+        <>
+          <p className="multiline-text">{registro.resultados}</p>
+          {actualizado && <small className="field-message">Actualizado el {actualizado}</small>}
+          <button className="button button--secondary" type="button" onClick={() => setEditando(true)}>Editar resultados</button>
+        </>
+      ) : (
+        <>
+          <p className="helper-text">Aún no registras resultados para esta muestra. Escribe aquí lo que observaste después de aplicar el tratamiento.</p>
+          <button className="button button--primary" type="button" onClick={() => setEditando(true)} disabled={!registro.serverId}>Registrar resultados</button>
+          {!registro.serverId && <small className="field-message">Disponible cuando el análisis esté guardado en el servidor.</small>}
+        </>
+      )}
+    </section>
+  )
+}
+
+function Paginador({ pagina, total, porPagina, onCambiar }: { pagina: number, total: number, porPagina: number, onCambiar: (pagina: number) => void }) {
+  const paginas = Math.max(1, Math.ceil(total / porPagina))
+  const desde = pagina * porPagina + 1
+  const hasta = Math.min((pagina + 1) * porPagina, total)
+  const flecha = (d: string) => <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+  return (
+    <nav className="pager" aria-label="Paginación del historial">
+      <button type="button" className="pager__button" onClick={() => onCambiar(pagina - 1)} disabled={pagina === 0} aria-label="Página anterior" title="Página anterior">{flecha('M15 6l-6 6 6 6')}</button>
+      <div className="pager__info">
+        <strong>Página {pagina + 1} de {paginas}</strong>
+        <small>{desde}–{hasta} de {total} muestras</small>
+      </div>
+      <button type="button" className="pager__button" onClick={() => onCambiar(pagina + 1)} disabled={pagina >= paginas - 1} aria-label="Página siguiente" title="Página siguiente">{flecha('M9 6l6 6-6 6')}</button>
+    </nav>
+  )
+}
+
 function CamposAlmacenamiento({
   tratamientos, tratamientoId, onTratamiento, temperaturaC, onTemperatura,
-  diasAlmacenamiento, onDias, onAdministrar,
+  diasAlmacenamiento, onDias, etiqueta, onEtiqueta, comentario, onComentario, onAdministrar,
 }: {
   tratamientos: Tratamiento[]
   tratamientoId: string
@@ -2611,12 +2964,20 @@ function CamposAlmacenamiento({
   onTemperatura: (valor: string) => void
   diasAlmacenamiento: string
   onDias: (valor: string) => void
+  etiqueta: string
+  onEtiqueta: (valor: string) => void
+  comentario: string
+  onComentario: (valor: string) => void
   onAdministrar: () => void
 }) {
   return (
     <section className="card storage-fields">
       <h2>Datos de almacenamiento</h2>
-      <label>Temperatura de la foto (°C)
+      <label>Etiqueta del fruto
+        <input type="text" maxLength={60} required value={etiqueta} onChange={(event) => onEtiqueta(event.target.value)} placeholder="Ej. J-014 o Lote 3 · fruto 2" />
+        <small className="field-message">Así identificarás la muestra en el historial, las estadísticas y el Excel.</small>
+      </label>
+      <label>Temperatura del fruto (°C)
         <input type="number" min="-273.15" max="9999.99" step="any" required value={temperaturaC} onChange={(event) => onTemperatura(event.target.value)} />
       </label>
       <label>Tratamiento
@@ -2625,6 +2986,10 @@ function CamposAlmacenamiento({
           {tratamientos.map((tratamiento) => <option key={tratamiento.id} value={tratamiento.id}>{tratamiento.nombre}</option>)}
         </select>
       </label>
+      <label>Comentarios
+        <textarea rows={3} maxLength={1000} value={comentario} onChange={(event) => onComentario(event.target.value)} placeholder="Cantidades, porciones, tiempos de aplicación…" />
+        <small className="field-message">Opcional · {comentario.length}/1000</small>
+      </label>
       <label>Días de almacenamiento
         <input type="number" min="0" max="2147483647" step="1" required value={diasAlmacenamiento} onChange={(event) => onDias(event.target.value)} />
       </label>
@@ -2632,61 +2997,6 @@ function CamposAlmacenamiento({
       <button className="button button--secondary" type="button" onClick={onAdministrar}>Administrar tratamientos</button>
     </section>
   )
-}
-
-function CampoAcceso({ etiqueta, error, ayuda, children }: {
-  etiqueta: string
-  error?: string
-  ayuda?: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <label className={`form-field${error ? ' form-field--error' : ''}`}>
-      {etiqueta}
-      {children}
-      {error ? <span className="field-message field-message--error">{error}</span>
-        : ayuda && <span className="field-message">{ayuda}</span>}
-    </label>
-  )
-}
-
-// Campo de contraseña con botón para mostrar u ocultar lo escrito
-function InputContrasena({ name, autoComplete, placeholder, onChange }: {
-  name: string
-  autoComplete: string
-  placeholder: string
-  onChange?: (event: ChangeEvent<HTMLInputElement>) => void
-}) {
-  const [visible, setVisible] = useState(false)
-  return (
-    <span className="password-field">
-      <input type={visible ? 'text' : 'password'} name={name} autoComplete={autoComplete} placeholder={placeholder} onChange={onChange} />
-      <button
-        type="button"
-        className="password-toggle"
-        onClick={() => setVisible((actual) => !actual)}
-        aria-label={visible ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-        aria-pressed={visible}
-      >{visible ? 'Ocultar' : 'Mostrar'}</button>
-    </span>
-  )
-}
-
-// Lista de requisitos que se va marcando mientras se escribe
-function RequisitosContrasena({ contrasena }: { contrasena: string }) {
-  return (
-    <span className="password-rules">
-      {requisitosContrasena(contrasena).lista.map((requisito) => (
-        <span key={requisito.texto} className={requisito.ok ? 'password-rule password-rule--ok' : 'password-rule'}>
-          {requisito.ok ? '✓' : '•'} {requisito.texto}
-        </span>
-      ))}
-    </span>
-  )
-}
-
-function PageHeading({ title, subtitle }: { title: string; subtitle: string }) {
-  return <section className="page-heading"><h1>{title}</h1><p className="page-subtitle">{subtitle}</p></section>
 }
 
 function FruitSelector({ fruto, setFruto }: { fruto: Fruto; setFruto: (fruto: Fruto) => void }) {
@@ -2710,7 +3020,7 @@ function RecordCard({ registro, onClick, onEdit }: { registro: Registro; onClick
     <article className="card record-card">
       <button className="record-main" onClick={onClick}>
         <Fruta fruto={registro.fruto} src={registro.imagen} alt="" />
-        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)}</strong><span className="record-badges"><span className={`damage-badge damage-badge--${registro.nivel}`}>Daño {registro.porcentaje.toFixed(2)} %</span><span className={`level-pill level-pill--${registro.nivel}`}>{NIVEL_TEXTO[registro.nivel]}</span></span><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small>Tratamiento: {registro.tratamientoNombre ?? 'Sin especificar'} · {registro.temperaturaC === null || registro.temperaturaC === undefined ? 'Temperatura no registrada' : `${registro.temperaturaC} °C`} · {registro.diasAlmacenamiento === null || registro.diasAlmacenamiento === undefined ? 'Días no registrados' : `${registro.diasAlmacenamiento} días`}</small><small>{registro.id}</small><small>{fechaLegible(registro)}</small></span>
+        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)}</strong><span className="record-badges"><span className={`damage-badge damage-badge--${registro.nivel}`}>Daño {registro.porcentaje.toFixed(2)} %</span><span className={`level-pill level-pill--${registro.nivel}`}>{NIVEL_TEXTO[registro.nivel]}</span></span><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small><strong>Etiqueta:</strong> {etiquetaDe(registro)}</small><small>Tratamiento: {registro.tratamientoNombre ?? 'Sin especificar'} · {registro.temperaturaC === null || registro.temperaturaC === undefined ? 'Temperatura no registrada' : `${registro.temperaturaC} °C`} · {registro.diasAlmacenamiento === null || registro.diasAlmacenamiento === undefined ? 'Días no registrados' : `${registro.diasAlmacenamiento} días`}</small><small>{fechaLegible(registro)}</small></span>
       </button>
       <div className="record-actions">
         <button className="button button--detail" onClick={onClick}>Ver detalle</button>

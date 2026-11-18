@@ -22,6 +22,10 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-015 | 2026-11-03 | Carlos (PR #18) y Omar con Claude | #17 | Desplegado |
 | CC-016 | 2026-11-05 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
 | CC-017 | 2026-11-05 | Equipo (vía Omar) | Omar con Claude | #17 | Pendiente de despliegue |
+| CC-018 | 2026-11-12 | Equipo (vía Germán) | Germán con Claude | — (directo a `main`) | En `main` · pendiente de revisión y despliegue |
+| CC-019 | 2026-11-13 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · SQL ya ejecutado en Supabase (2026-11-13) |
+| CC-020 | 2026-11-13 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · sin cambios en la base de datos |
+| CC-021 | 2026-11-14 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · solo frontend |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -280,3 +284,86 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Verificación:** 106 pruebas del backend pasan (6 nuevas); compilación y lint del frontend sin errores.
 **Límite conocido:** la petición por lote a Supabase está probada con una simulación, no con Storage real; hay que comprobarla en producción.
 **Pendiente:** despliegue y prueba en el celular.
+
+## CC-018 · Excel con resumen y gráficas de daño por tratamiento y por grado
+
+**Rama:** `feature/excel-sin-areas` · **Commit:** `5d0fc88` (subido directo a `main`, sin PR)
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Se quitan las columnas "Área total (cm²)" y "Área dañada (cm²)" del Excel | Exportación | Ya no se usan |
+| 2 | El Excel lo genera el backend como `.xlsx` con la librería XlsxWriter, en el nuevo endpoint `POST /api/analisis/exportar` (pide sesión); el frontend envía las filas filtradas del historial y descarga el archivo | Backend (`exportacion.py`, `main.py`, `requirements.txt`) y frontend (`App.tsx`, `api/cliente.ts`) | El formato anterior (`.xls` de Excel 2003 armado en el navegador) no admite gráficas |
+| 3 | Hoja "Análisis": tabla con encabezado verde, filtros, fila de títulos fija, barra de color en el daño y contorno negro; los números y fechas se guardan como números y fechas | Exportación | Poder promediar y filtrar en Excel; antes todo era texto |
+| 4 | Hoja "Resumen": daño por tratamiento y por fruto y grado con n, promedio, desviación estándar muestral (n − 1), mínimo y máximo, y una gráfica de columnas con barras de ± 1 desviación estándar para cada tabla | Exportación | Pedido de agregar gráficas del daño por tratamiento y por grado con su desviación estándar |
+| 5 | Los grados se agrupan por fruto ("Jitomate · grado 2") y los análisis sin tratamiento van en "Sin tratamiento" | Exportación | Cada fruto tiene su propia escala de grados |
+
+**Verificación:** 118 pruebas del backend pasan (7 nuevas en `tests/test_exportacion.py`); compilación del frontend sin errores; el archivo se abrió en Excel 16 sin pedir reparación y se revisaron las gráficas exportadas como imagen. El usuario probó la exportación desde el historial con su cuenta.
+**Error corregido durante el desarrollo:** las barras de error mostraban números de fila y columna en lugar de la desviación estándar, porque XlsxWriter tomaba el rango como valores literales; se usa la referencia de Excel (`=Resumen!$D$…`) y una prueba lo vigila.
+**Límites:** el contorno de las tablas es de línea delgada (se aplica con formato condicional para no perder el formato de número). La desviación estándar queda vacía en grupos con un solo análisis. Los análisis anteriores a los tratamientos (PR #19) salen como "Sin tratamiento" y sin temperatura ni días.
+**Despliegue:** la API necesita instalar `XlsxWriter`, ya incluida en `backend/requirements.txt`. Cada integrante debe ejecutar `pip install -r requirements.txt` al bajar el cambio.
+**Pendiente:** revisión de otro integrante (no pasó por PR), despliegue y prueba de la exportación en el sitio publicado.
+
+## CC-019 · Etiqueta del fruto, comentarios, resultados obtenidos y edición de tratamientos
+
+**Rama:** `feature/etiqueta-resultados-tratamientos`
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Campo "Etiqueta del fruto" (obligatorio en la pantalla, máx. 60) al inicio de Datos de almacenamiento | Nuevo análisis y editor (`CamposAlmacenamiento`), backend (`analisis.py`) | Identificar la muestra con un nombre del investigador |
+| 2 | Caja "Comentarios" (opcional, máx. 1000) debajo del selector de tratamiento | Nuevo análisis y editor | Registrar cantidades, porciones y tiempos del tratamiento |
+| 3 | "Temperatura de la foto" pasa a "Temperatura del fruto" | Formulario y detalle | Corrección del texto |
+| 4 | Ir a Tratamientos ya no borra el análisis en curso: aviso "Tu análisis en curso se conserva" con botón "Volver al análisis"; el tratamiento recién creado queda seleccionado; el menú dice "Continuar análisis" y regresa a la misma pantalla; el borrado solo ocurre con "Descartar y empezar de nuevo" o tras guardar | `App.tsx` (`abrirAnalisis`, `vaciarFormularioAnalisis`, `ultimaVistaAnalisis`) | Antes la única forma de volver era "Nuevo análisis", que vaciaba fotos y datos |
+| 5 | El ID interno deja de mostrarse; en su lugar va la etiqueta (tarjetas, inicio, detalle, guardado, eliminación, Excel). El buscador del historial y de estadísticas pasa a "Etiqueta del fruto" | Frontend y Excel (`exportacion.py`) | El ID es un dato interno de la base de datos |
+| 6 | Botón "Exportar a Excel" fuera de los filtros, arriba a la derecha | Historial | Pedido de diseño |
+| 7 | Tarjeta "Uso de tratamientos" con las veces que se usó cada tratamiento según los filtros | Estadísticas | Nueva métrica pedida |
+| 8 | Botones "Editar" y "Eliminar" en la tabla de tratamientos, con columna "Usos". Solo se elimina un tratamiento sin usar (`409` si está en uso); editar cambia el nombre en todos los análisis que lo usan | Tratamientos y `tratamientos.py` (`PATCH` y `DELETE`) | Corregir errores de captura sin romper el historial, porque el catálogo es compartido |
+| 9 | Apartado "Resultados obtenidos" en el detalle de cada muestra (texto hasta 5000 caracteres, con fecha de actualización), accesible desde el historial y desde "Análisis guardado"; endpoint `PATCH /api/analisis/{id}/resultados` | Detalle (`ResultadosObtenidos`) y `analisis.py` | Registrar lo observado después del tratamiento |
+| 10 | El Excel agrega "Comentarios del tratamiento" y "Resultados obtenidos" | Exportación | Que el archivo tenga todo lo registrado |
+| 11 | Los campos numéricos de Datos de almacenamiento tienen el mismo estilo que el resto | `App.css` | Se veían pequeños y sin borde |
+
+**Base de datos:** 4 columnas nuevas opcionales en `analisis` (`etiqueta`, `comentario_tratamiento`, `resultados`, `resultados_actualizado_en`) y un índice; script `backend/migracion_etiqueta_resultados.sql`. Son cambios aditivos: los análisis anteriores quedan "Sin etiqueta".
+**Compatibilidad:** si un cliente no envía la etiqueta o los comentarios al editar, se conservan los guardados.
+**Verificación:** 130 pruebas del backend pasan (12 nuevas en `tests/test_etiqueta_resultados.py`); compilación y lint del frontend sin errores; recorrido en navegador con API local (base temporal, Storage simulado) con 30 comprobaciones sin fallas, incluida la conservación de fotos y datos al ir a Tratamientos y volver; revisión visual en escritorio y a 400 px.
+**Orden de despliegue:** 1) ejecutar el SQL en Supabase, 2) desplegar la API, 3) desplegar el frontend. Si la API se despliega antes que el SQL, fallan las consultas de análisis.
+**Pendiente:** revisión de otro integrante, despliegue y prueba con fotos reales. (El SQL se ejecutó en Supabase el 2026-11-13: 4 columnas e índice creados, 22 análisis intactos.)
+
+## CC-020 · Mi perfil, menú de cuenta, Soporte, paginación con flechas y logo del Tec
+
+**Rama:** `feature/etiqueta-resultados-tratamientos`
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Paginación del historial con dos botones de flecha (anterior / siguiente) y "Página X de Y"; la flecha se deshabilita en la primera o última página y la vista sube al inicio de la lista al cambiar | Historial (`Paginador`) | Sustituir los botones grandes "Siguiente página" / "Página anterior" |
+| 2 | En celular, el pie de cada página deja espacio para la barra de navegación fija | `App.css` | La barra tapaba el final de todas las pantallas |
+| 3 | "Ayuda" pasa a "Soporte" | Barra superior | Pedido de diseño |
+| 4 | El menú del avatar solo tiene "Ver perfil" y "Cerrar sesión" (con nombre y correo arriba); se cierra al tocar fuera o con Escape. Se quitó el botón "Menú ☰" del celular porque la barra inferior ya tiene la navegación | Barra superior | Pedido de diseño |
+| 5 | Pantalla "Mi perfil": foto de perfil (subir, cambiar, quitar), nombre, correo (con confirmación y contraseña actual), contraseña (actual, nueva con requisitos y confirmación) y eliminar cuenta (contraseña + escribir ELIMINAR). También se abre desde el nombre en la barra lateral | `perfil/Perfil.tsx`, endpoints `/api/perfil` (`perfil.py`) | Pedido de diseño |
+| 6 | La foto de perfil se muestra en el avatar de la barra superior, el menú y la barra lateral | `componentes/Comunes.tsx` (`Avatar`) | Consistencia |
+| 7 | Logo TecNM / Instituto Tecnológico de Tepic en las pantallas de acceso y en un pie discreto de la app (su posición final se ajustó en CC-021) | `assets/logos-tec.png`, `institutional-footer` | Identidad institucional sin competir con la marca de Escala |
+
+**Validaciones del perfil (en pantalla y en el servidor):**
+- Nombre: obligatorio, máx. 100.
+- Correo: formato válido, distinto del actual, no usado por otra cuenta (`409`), escrito dos veces y con la contraseña actual. Con SMTP activo, el correo nuevo queda pendiente de verificar (se manda el enlace y un aviso al correo anterior); la sesión actual sigue abierta.
+- Contraseña: la actual es obligatoria; la nueva cumple las mismas reglas del registro y debe ser distinta. Al cambiarla se cierran las demás sesiones y esta recibe un token nuevo; se avisa por correo.
+- Eliminar cuenta: contraseña + escribir ELIMINAR. Borra la cuenta, sus análisis, sus fotos en Storage y la foto de perfil; los tratamientos se conservan porque son compartidos.
+- Foto: JPG, PNG o WEBP, máx. 5 MB, mínimo 64 × 64 px; se recorta al centro y se guarda como JPEG de 320 × 320 en `perfiles/{id}/foto.jpg` del bucket privado. Se sirve con enlace firmado.
+- Una contraseña actual incorrecta responde `400` (no `401`, para no cerrar la sesión) y cuenta para el mismo bloqueo de 5 intentos / 15 minutos del inicio de sesión.
+
+**Base de datos:** sin cambios de esquema (la foto vive solo en Storage).
+**Otros:** `storage.subir_objeto` acepta `reemplazar=True` (`x-upsert`); `seguridad.py` interpreta como UTC las fechas sin zona horaria al comparar el cambio de contraseña (SQLite en pruebas).
+**Verificación:** 140 pruebas del backend pasan (10 nuevas en `tests/test_perfil.py`); compilación, lint y build del frontend sin errores nuevos; recorrido en navegador con 24 comprobaciones sin fallas (menú, Soporte, logo, nombre, foto, correo, contraseña, eliminación de cuenta, celular a 400 px).
+**Pendiente:** revisión de otro integrante, despliegue y probar la subida de foto contra el Storage real de Supabase.
+
+## CC-021 · Logos del Tec en el acceso y créditos del equipo
+
+**Rama:** `feature/etiqueta-resultados-tratamientos`
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | En inicio de sesión, registro, recuperar contraseña y verificación de correo, los logos TecNM / Instituto Tecnológico de Tepic van arriba a la izquierda (240 px en escritorio, 190 px en celular) | `App.tsx` (`institutional-header`), `App.css` | Identidad institucional visible sin tapar el formulario |
+| 2 | Debajo del formulario de acceso, en lugar del logo: "**Escala** by Germán Díaz · Omar Jiménez · Rodrigo Parida" | `App.tsx` (lista `AUTORES`), `App.css` (`.credits`) | Créditos del equipo |
+| 3 | El pie de las pantallas internas queda en tres partes: créditos a la izquierda, logos del Tec al centro y "Proyecto Escala · Instituto Tecnológico de Tepic" a la derecha; en celular se apilan centradas sobre la barra de navegación | `institutional-footer` | Pedido de diseño |
+
+**Base de datos y API:** sin cambios.
+**Verificación:** compilación, lint y build del frontend sin errores; revisión visual del acceso y del pie en escritorio y a 400 px, sin desbordamiento horizontal.
+**Pendiente:** revisión de otro integrante y despliegue junto con CC-019 y CC-020.

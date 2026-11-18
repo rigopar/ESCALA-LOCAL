@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import auth
 import analisis
 import exportacion
+import perfil
 import tratamientos
 from clasificacion import clasificar_grado, clasificar_nivel
 from database import estado_bd
@@ -28,6 +29,7 @@ app.include_router(auth.router)
 app.include_router(analisis.router)
 app.include_router(tratamientos.router)
 app.include_router(exportacion.router)
+app.include_router(perfil.router)
 app.add_exception_handler(RequestValidationError, manejar_validacion)
 
 # Orígenes permitidos (RIE-17). Por defecto se acepta cualquiera, que es lo que

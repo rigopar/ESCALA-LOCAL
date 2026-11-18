@@ -41,10 +41,13 @@ VERDE_CLARO = "#E8F5E9"
 
 
 class FilaExportacion(BaseModel):
-    id: str = Field(max_length=60)
+    id: str = Field(max_length=60, description="Identificador interno; no se muestra en el Excel")
+    etiqueta: str | None = Field(default=None, max_length=60)
     fruto: Literal["jitomate", "aguacate"]
     tipo_tejido: str | None = Field(default=None, max_length=20)
     tratamiento: str | None = Field(default=None, max_length=200)
+    comentario_tratamiento: str | None = Field(default=None, max_length=1000)
+    resultados: str | None = Field(default=None, max_length=5000)
     temperatura_c: float | None = Field(default=None, ge=-273.15, le=9999.99)
     dias_almacenamiento: int | None = Field(default=None, ge=0)
     porcentaje: float = Field(ge=0, le=100)
@@ -108,6 +111,7 @@ def generar_libro(filas: list[FilaExportacion], generado: datetime | None = None
     subtitulo = libro.add_format({"italic": True, "font_color": "#5F6B66"})
     seccion = libro.add_format({"bold": True, "font_size": 12, "font_color": VERDE_OSCURO})
     texto = libro.add_format({"valign": "vcenter"})
+    texto_largo = libro.add_format({"valign": "top", "text_wrap": True})
     entero = libro.add_format({"num_format": "0", "align": "center"})
     decimal1 = libro.add_format({"num_format": "0.0", "align": "center"})
     decimal2 = libro.add_format({"num_format": "0.00", "align": "center"})
@@ -135,24 +139,28 @@ def generar_libro(filas: list[FilaExportacion], generado: datetime | None = None
     hoja.write(1, 0, f"Generado el {generado:%d/%m/%Y %H:%M} · {len(filas)} análisis", subtitulo)
 
     columnas = [
-        ("ID", 18, texto), ("Fruto", 11, texto), ("Tipo de tejido", 17, texto),
-        ("Tratamiento", 24, texto), ("Temperatura (°C)", 19, decimal1),
-        ("Días de almacenamiento", 26, entero), ("Daño (%)", 13, decimal2),
-        ("Grado", 10, entero), ("Fecha", 18, fecha_fmt),
+        ("Etiqueta del fruto", 20, texto), ("Fruto", 11, texto), ("Tipo de tejido", 17, texto),
+        ("Tratamiento", 24, texto), ("Comentarios del tratamiento", 34, texto_largo),
+        ("Temperatura del fruto (°C)", 25, decimal1), ("Días de almacenamiento", 26, entero),
+        ("Daño (%)", 13, decimal2), ("Grado", 10, entero), ("Fecha", 18, fecha_fmt),
+        ("Resultados obtenidos", 44, texto_largo),
     ]
+    col_danio = 7   # columna "Daño (%)", lleva la barra de color
     fila0 = 3
     datos = []
     for fila in filas:
         datos.append([
-            fila.id,
+            (fila.etiqueta or "").strip() or "Sin etiqueta",
             fila.fruto.capitalize(),
             TEJIDOS.get(fila.tipo_tejido or "", "Exterior"),
             (fila.tratamiento or "").strip() or SIN_TRATAMIENTO,
+            (fila.comentario_tratamiento or "").strip() or None,
             fila.temperatura_c,
             fila.dias_almacenamiento,
             round(fila.porcentaje, 2),
             _grado(fila),
             _fecha(fila),
+            (fila.resultados or "").strip() or None,
         ])
     ultima = fila0 + max(len(datos), 1)
     hoja.add_table(fila0, 0, ultima, len(columnas) - 1, {
@@ -167,7 +175,7 @@ def generar_libro(filas: list[FilaExportacion], generado: datetime | None = None
     hoja.freeze_panes(fila0 + 1, 0)
     contorno(hoja, fila0, 0, ultima, len(columnas) - 1)
     if datos:
-        hoja.conditional_format(fila0 + 1, 6, ultima, 6, {
+        hoja.conditional_format(fila0 + 1, col_danio, ultima, col_danio, {
             "type": "data_bar", "bar_color": "#F4A8A8", "bar_solid": True,
             "min_type": "num", "min_value": 0, "max_type": "num", "max_value": 100,
         })
