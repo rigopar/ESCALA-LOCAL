@@ -121,3 +121,16 @@ def test_sin_client_id_responde_503(api, monkeypatch):
 def test_credencial_muy_corta_es_422(api):
     cliente, _ = api
     assert _entrar(cliente, "abc").status_code == 422
+
+
+def test_cuenta_de_google_no_puede_cambiar_nada_sensible_sin_contrasena(api):
+    cliente, _ = api
+    token = _entrar(cliente, _token()).json()["access_token"]
+    cabecera = {"Authorization": f"Bearer {token}"}
+    # nadie conoce la contraseña aleatoria: adivinar o enviar vacío no sirve
+    r = cliente.post("/api/perfil/contrasena", headers=cabecera,
+                     json={"actual": "Jitomate2026", "nueva": "Aguacate2027"})
+    assert r.status_code == 400
+    r = cliente.post("/api/perfil/eliminar", headers=cabecera, json={"contrasena": "Jitomate2026", "confirmacion": "ELIMINAR"})
+    assert r.status_code in (400, 422)
+    assert cliente.get("/api/auth/yo", headers=cabecera).status_code == 200   # la cuenta sigue ahí
