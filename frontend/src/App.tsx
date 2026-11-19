@@ -334,7 +334,7 @@ if (TOKEN_RESTABLECER) window.history.replaceState(null, '', window.location.pat
 const TOKEN_VERIFICAR = new URLSearchParams(window.location.search).get('verificar')
 if (TOKEN_VERIFICAR) window.history.replaceState(null, '', window.location.pathname)
 const TEXTO_SIN_VERIFICAR = 'Verifica tu correo'
-const AUTORES = ['Germán Díaz', 'Omar Jiménez', 'Rodrigo Parida']  // equipo de desarrollo
+const AUTORES = ['Germán Díaz', 'Omar Jiménez', 'Rodrigo Parida', 'Edwin Castellanos']  // equipo de desarrollo
 
 function mensajeDeError(error: unknown) {
   return error instanceof ErrorApi ? error.message : 'Ocurrió un error inesperado. Inténtalo de nuevo.'
@@ -480,6 +480,8 @@ function App() {
   }
   const [registroSeleccionado, setRegistroSeleccionado] = useState('')
   const [registroEnEdicion, setRegistroEnEdicion] = useState<string | null>(null)
+  const [compartiendoRegistro, setCompartiendoRegistro] = useState<string | null>(null)
+  const [errorCompartir, setErrorCompartir] = useState('')
   const [vistaEditor, setVistaEditor] = useState(0)
   const [objetivoEditor, setObjetivoEditor] = useState<'danio' | 'fruto'>('danio')
   const [herramientaEditor, setHerramientaEditor] = useState<'pincel' | 'borrador'>('pincel')
@@ -1080,6 +1082,7 @@ function App() {
       await guardarHistorialLocal(registro)
       setRegistros((actuales) => [registro, ...actuales.filter((existente) => existente.id !== id)])
       setRegistroSeleccionado(registro.id)
+      setErrorCompartir('')
       setConfirmacionEdicion(null)
       setConfirmacionVistas(false)
       if (mantenerEditor) {
@@ -1096,6 +1099,41 @@ function App() {
       setMensajeError(error instanceof Error ? error.message : 'No se pudo guardar el análisis.')
     } finally {
       setCargando(false)
+    }
+  }
+
+  const compartirAnalisis = async (registro: Registro) => {
+    if (!registro.serverId) {
+      setErrorCompartir('Este análisis todavía no está sincronizado con el servidor.')
+      return
+    }
+    setCompartiendoRegistro(registro.id)
+    setErrorCompartir('')
+    try {
+      const jpg = await peticionConSesion<Blob>(
+        `/api/analisis/${registro.serverId}/compartir`,
+        { formato: 'blob' },
+      )
+      const nombreArchivo = `escala-analisis-${registro.serverId}.jpg`
+      const archivo = new File([jpg], nombreArchivo, { type: 'image/jpeg' })
+      const texto = `Te comparto el análisis de ${etiquetaDe(registro)} en Escala.`
+      if (navigator.share && navigator.canShare?.({ files: [archivo] })) {
+        await navigator.share({ title: 'Análisis de Escala', text: texto, files: [archivo] })
+        return
+      }
+
+      const url = URL.createObjectURL(jpg)
+      const enlace = document.createElement('a')
+      enlace.href = url
+      enlace.download = nombreArchivo
+      enlace.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      window.location.assign(`https://wa.me/?text=${encodeURIComponent(`${texto} Adjunta la imagen JPG descargada.`)}`)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      setErrorCompartir(error instanceof Error ? error.message : 'No se pudo preparar la tarjeta para compartir.')
+    } finally {
+      setCompartiendoRegistro(null)
     }
   }
 
@@ -1783,6 +1821,9 @@ function App() {
               <span>escala</span>
             </button>
             <div className="breadcrumbs"><span>Laboratorio</span><span aria-hidden="true">/</span><strong>Supervisión y calidad</strong></div>
+            <div className="topbar-institutional">
+              <img src={logosTec} alt="Tecnológico Nacional de México · Instituto Tecnológico de Tepic" width="798" height="202" />
+            </div>
             <div className="header-actions">
               {eventoInstalar && !instalada && (
                 <button className="install-trigger" onClick={() => void instalarApp()}>Instalar app</button>
@@ -1813,6 +1854,7 @@ function App() {
                       <strong>Equipo de desarrollo</strong>
                       <ul>{AUTORES.map((autor) => <li key={autor}>{autor}</li>)}</ul>
                       <small>Contacto: <a href={`mailto:${CORREO_SOPORTE}`}>{CORREO_SOPORTE}</a></small>
+                      <img className="help-logos" src={logosTec} alt="Tecnológico Nacional de México · Instituto Tecnológico de Tepic" width="798" height="202" loading="lazy" />
                     </div>
                   </div>
                 )}
@@ -2458,12 +2500,14 @@ function App() {
       {vista === 'guardado' && seleccionado && (
         <>
           <PageHeading title="Análisis guardado" subtitle="La muestra se agregó al historial de tu laboratorio." />
+          {errorCompartir && <div className="notice notice--error" role="alert">{errorCompartir}</div>}
           <section className="card saved-card">
             <div className="auth-success-icon" aria-hidden="true">✓</div>
             <h2>Guardado correcto</h2>
             <p>La muestra “{etiquetaDe(seleccionado)}” está disponible en tu historial.</p>
             <ResultMetric registro={seleccionado} />
           </section>
+          {seleccionado.serverId && <button className="button button--whatsapp button--wide" disabled={compartiendoRegistro === seleccionado.id} onClick={() => void compartirAnalisis(seleccionado)}><WhatsAppIcon />{compartiendoRegistro === seleccionado.id ? 'Preparando tarjeta…' : 'Compartir por WhatsApp'}</button>}
           <button className="button button--primary button--wide" onClick={() => irARegistro(seleccionado, false)}>Ver detalle y registrar resultados</button>
           <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Ir al historial</button>
           <button className="button button--secondary button--wide" onClick={iniciarAnalisis}>Nuevo análisis</button>
@@ -2474,6 +2518,7 @@ function App() {
         <>
           <PageHeading title={registrosFiltrados.length ? 'Historial de análisis' : 'Historial vacío'} subtitle="Consulta y edita tus análisis guardados." />
           {mensajeError && <div className="notice notice--warning" role="status">{mensajeError}</div>}
+          {errorCompartir && <div className="notice notice--error" role="alert">{errorCompartir}</div>}
           <div className="page-toolbar">
             {errorExportacion && <div className="notice notice--error" role="alert">{errorExportacion}</div>}
             <button className="button button--primary" onClick={() => void exportar()} disabled={!registrosFiltrados.length || exportando}>{exportando ? 'Generando Excel…' : 'Exportar a Excel'}</button>
@@ -2491,7 +2536,7 @@ function App() {
           <div className="history-results">
             {registrosFiltrados.length ? (
               <section className="record-list">
-                {registrosPagina.map((registro) => <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} onEdit={() => editarRegistro(registro)} />)}
+                {registrosPagina.map((registro) => <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} onEdit={() => editarRegistro(registro)} onShare={registro.serverId ? () => void compartirAnalisis(registro) : undefined} shareDisabled={compartiendoRegistro === registro.id} />)}
                 <Paginador
                   pagina={paginaHistorial}
                   total={registrosFiltrados.length}
@@ -2609,6 +2654,7 @@ function App() {
       {vista === 'detalle' && seleccionado && (
         <>
           <PageHeading title="Detalle de registro" subtitle={`Muestra ${etiquetaDe(seleccionado)} · ${fechaLegible(seleccionado)}`} />
+          {errorCompartir && <div className="notice notice--error" role="alert">{errorCompartir}</div>}
           <div className="detail-layout">
             <section className="card detail-images">
               <h2>{seleccionado.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {seleccionado.tipoTejido === 'pulpa' ? 'Pulpa' : seleccionado.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</h2>
@@ -2645,6 +2691,7 @@ function App() {
                 <p>Días de almacenamiento: {seleccionado.diasAlmacenamiento ?? 'Sin especificar'}</p>
               </section>
               <ResultadosObtenidos key={seleccionado.id} registro={seleccionado} onGuardar={(texto) => guardarResultados(seleccionado, texto)} />
+              {seleccionado.serverId && <button className="button button--whatsapp button--wide" disabled={compartiendoRegistro === seleccionado.id} onClick={() => void compartirAnalisis(seleccionado)}><WhatsAppIcon />{compartiendoRegistro === seleccionado.id ? 'Preparando tarjeta…' : 'Compartir por WhatsApp'}</button>}
               <button className="button button--primary button--wide" onClick={() => editarRegistro(seleccionado)}>Editar análisis</button>
               {detalleDesdeHistorial && <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Volver al historial</button>}
               <button className="button button--primary button--wide" onClick={abrirAnalisis}>{hayAnalisisEnCurso ? 'Continuar análisis' : 'Nuevo análisis'}</button>
@@ -2829,8 +2876,12 @@ function App() {
 
       <footer className={`institutional-footer${esAcceso ? ' institutional-footer--acceso' : ''}`}>
         <small className="credits"><strong>Escala</strong> · Desarrollado por {AUTORES.join(' · ')} · <a href="/privacidad.html" target="_blank" rel="noopener">Aviso de privacidad</a></small>
-        {!esAcceso && <img src={logosTec} alt="Tecnológico Nacional de México · Instituto Tecnológico de Tepic" width="798" height="202" loading="lazy" />}
-        {!esAcceso && <small className="footer-institucion">Proyecto Escala · Instituto Tecnológico de Tepic</small>}
+        {!esAcceso && (
+          <div className="footer-institucion">
+            <small>Proyecto Escala · Instituto Tecnológico de Tepic</small>
+            <a href={`mailto:${CORREO_SOPORTE}`}>{CORREO_SOPORTE}</a>
+          </div>
+        )}
       </footer>
 
       </section>
@@ -3029,7 +3080,27 @@ function fechaLegible(registro: Registro) {
   return new Date(instante).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-function RecordCard({ registro, onClick, onEdit }: { registro: Registro; onClick: () => void; onEdit?: () => void }) {
+function WhatsAppIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="currentColor">
+      <path d="M12.04 2a9.87 9.87 0 0 0-8.48 14.93L2 22l5.24-1.52A9.93 9.93 0 1 0 12.04 2Zm0 18.1a8.17 8.17 0 0 1-4.17-1.14l-.3-.18-3.1.9.93-3.02-.2-.31A8.16 8.16 0 1 1 12.04 20.1Zm4.48-6.12c-.25-.13-1.48-.73-1.71-.81-.23-.08-.4-.13-.57.13-.17.25-.65.81-.8.98-.15.17-.3.19-.55.06-.25-.12-1.06-.39-2.02-1.24-.75-.67-1.25-1.49-1.4-1.74-.14-.25-.01-.39.11-.52.11-.11.25-.29.37-.44.12-.14.16-.25.25-.42.08-.17.04-.31-.02-.44-.07-.12-.57-1.37-.78-1.88-.2-.49-.41-.42-.57-.43h-.49c-.17 0-.44.06-.67.31-.23.25-.88.86-.88 2.1s.9 2.44 1.02 2.61c.13.17 1.77 2.71 4.29 3.8.6.26 1.06.41 1.42.52.6.19 1.15.16 1.58.1.48-.07 1.48-.61 1.69-1.2.21-.59.21-1.1.15-1.2-.06-.1-.23-.16-.48-.29Z" />
+    </svg>
+  )
+}
+
+function RecordCard({
+  registro,
+  onClick,
+  onEdit,
+  onShare,
+  shareDisabled = false,
+}: {
+  registro: Registro
+  onClick: () => void
+  onEdit?: () => void
+  onShare?: () => void
+  shareDisabled?: boolean
+}) {
   return (
     <article className="card record-card">
       <button className="record-main" onClick={onClick}>
@@ -3039,6 +3110,7 @@ function RecordCard({ registro, onClick, onEdit }: { registro: Registro; onClick
       <div className="record-actions">
         <button className="button button--detail" onClick={onClick}>Ver detalle</button>
         {onEdit && <button className="button button--edit" onClick={onEdit}>Editar análisis</button>}
+        {onShare && <button className="button button--whatsapp" disabled={shareDisabled} onClick={onShare} aria-label={`Compartir ${etiquetaDe(registro)} por WhatsApp`}><WhatsAppIcon />{shareDisabled ? 'Preparando…' : 'Compartir'}</button>}
       </div>
     </article>
   )

@@ -226,6 +226,7 @@ function SeccionCorreo({ usuario, peticion, onActualizado }: {
     <section className="card profile-card">
       <h2>Correo electrónico</h2>
       <p className="profile-card__actual">Actual: <strong>{usuario.correo}</strong></p>
+      <small className="field-message">¿Creaste tu cuenta con Google? Todavía no tienes contraseña: cierra sesión y usa "¿Olvidaste tu contraseña?" en el acceso para crear una. La necesitarás para cambiar el correo.</small>
       <form onSubmit={(evento) => void guardar(evento)} onInput={() => setEstado((e) => (e.enviando ? e : { ...e, errores: {}, error: '' }))} noValidate>
         <Avisos estado={estado} />
         <CampoAcceso etiqueta="Correo nuevo" error={estado.errores.correo}>
@@ -284,6 +285,7 @@ function SeccionContrasena({ peticion, onRenovada }: {
   return (
     <section className="card profile-card">
       <h2>Contraseña</h2>
+      <small className="field-message">¿Creaste tu cuenta con Google? Todavía no tienes contraseña: cierra sesión y usa "¿Olvidaste tu contraseña?" en el acceso para crear una. La necesitarás para cambiarla.</small>
       <form onSubmit={(evento) => void guardar(evento)} onInput={() => setEstado((e) => (e.enviando ? e : { ...e, errores: {}, error: '' }))} noValidate>
         <Avisos estado={estado} />
         <CampoAcceso etiqueta="Contraseña actual" error={estado.errores.actual}>
@@ -343,6 +345,7 @@ function SeccionEliminar({ totalAnalisis, peticion, onEliminada }: {
         Los tratamientos del catálogo se conservan porque los comparten todos los usuarios.
         <strong> Esta acción no se puede deshacer.</strong>
       </p>
+      <small className="field-message">¿Creaste tu cuenta con Google? Todavía no tienes contraseña: cierra sesión y usa "¿Olvidaste tu contraseña?" en el acceso para crear una. La necesitarás para eliminar la cuenta.</small>
       {!abierta ? (
         <button className="button button--danger-outline" type="button" onClick={() => setAbierta(true)}>Eliminar mi cuenta…</button>
       ) : (

@@ -29,6 +29,7 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ✅ Listo | POST | `/api/analizar` | multipart: `fruto`, `tipo_tejido`, 1 archivo `imagenes` para aguacate/pulpa o 2 para jitomate y aguacate/cáscara (JPG/PNG/WEBP, máx. 10 MB c/u); opcional `calibraciones_json` con `{cm,px}` por foto | `200` porcentaje, grado, áreas en píxeles y (si todas las vistas contadas están calibradas) cm², tamaño estimado, escala por vista, máscaras y método | `400` fruto/tejido/cantidad/calibración/formato inválidos · `413` archivo > 10 MB · `422` imagen oscura, borrosa o sin fruto · `503` modelo YOLO-seg no disponible | RF-06, RF-09, RF-12 |
 | ✅ Listo | GET | `/api/analisis` 🔒 | query `pagina`, `por_pagina` | `200` `{elementos, total, pagina}` con resúmenes del usuario actual (sin firmar imágenes hasta abrir un análisis) | `401` | RF-17 |
 | ✅ Listo | GET | `/api/analisis/{id}` 🔒 | — | `200` análisis y enlaces firmados temporales de su usuario | `401` · `404` no existe o es de otro usuario | RF-17 |
+| ✅ Listo | GET | `/api/analisis/{id}/compartir` 🔒 | — | `200` imagen JPG `image/jpeg` de 900 × 1200 px, con las vistas resaltadas (contorno y daño) y datos del análisis | `401` · `404` no existe o es de otro usuario · `502` faltan imágenes privadas | — |
 | ✅ Listo | POST | `/api/analisis` 🔒 | multipart `fruto`, `tipo_tejido`, `resultado_json`, `tratamiento_id`, `temperatura_c`, `dias_almacenamiento`, opcionales `etiqueta` (máx. 60) y `comentario_tratamiento` (máx. 1000), e `imagenes` (máx. 10 MiB c/u) | `201` análisis y metadatos guardados con imágenes privadas | `400`/`413`/`422` validación · `401` · `503` Storage no configurado | RF-15 |
 | ✅ Listo | PATCH | `/api/analisis/{id}` 🔒 | multipart igual a POST | `200` análisis actualizado; sustituye de forma segura fotos y máscaras anteriores | `401` · `404` · `400`/`413`/`422` · `503` Storage | RF-16 |
 | ✅ Listo | DELETE | `/api/analisis/{id}` 🔒 | — | `204`; elimina registro y objetos privados asociados | `401` · `404` · `503` Storage | RF-17 |
@@ -47,6 +48,15 @@ Las rutas de historial usan el esquema aditivo de `backend/storage_analysis.sql`
 y el bucket privado `escala-analisis`; requieren configurar
 `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` en el backend. Los enlaces de
 descarga son firmados y de corta duración.
+La ruta `GET /api/analisis/{id}/compartir` genera la tarjeta únicamente cuando
+se solicita desde el botón de compartir. La aplicación intenta compartir el JPG
+con la API Web Share del dispositivo; si no está disponible, descarga la imagen y
+abre WhatsApp con un texto para adjuntarla manualmente. No requiere WhatsApp
+Business API ni credenciales de Meta: el archivo se genera en el backend y las
+imágenes privadas nunca se publican.
+La tarjeta renderiza el texto con la familia de fuentes de la interfaz
+(Inter/Segoe UI/Arial, según las fuentes disponibles en el servidor); para ello
+el backend requiere Pillow.
 Las escalas privadas por vista se guardan como PNG en el bucket existente, por
 lo que no requieren ampliar su lista de tipos MIME ni cambiar tablas.
 

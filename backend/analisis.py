@@ -1,5 +1,6 @@
 """Persistencia autenticada de análisis e imágenes privadas."""
 import base64
+import asyncio
 import binascii
 import json
 import logging
@@ -8,12 +9,15 @@ import re
 import struct
 import uuid
 from datetime import datetime, timezone
-from pathlib import PurePath
+from functools import lru_cache
+from pathlib import Path, PurePath
 
 import cv2
 import numpy as np
+from PIL import Image, ImageDraw, ImageFont
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from starlette.datastructures import UploadFile
 from sqlalchemy import select
@@ -107,6 +111,250 @@ def _imagen_resaltada(
     if not correcto:
         raise HTTPException(500, "No se pudo generar la imagen resaltada.")
     return png.tobytes()
+
+
+def _texto_tarjeta(
+    imagen: np.ndarray,
+    texto: str,
+    posicion: tuple[int, int],
+    *,
+    escala: float = 0.65,
+    color: tuple[int, int, int] = (34, 56, 48),
+    grosor: int = 1,
+    ancho_maximo: int = 790,
+) -> None:
+    fuente = _fuente_tarjeta(max(10, round(escala * 32)), grosor > 1)
+    while texto and fuente.getlength(texto) > ancho_maximo:
+        texto = texto[:-4] + "..." if len(texto) > 4 else texto[:-1]
+    lienzo = Image.fromarray(cv2.cvtColor(imagen, cv2.COLOR_BGR2RGB))
+    ImageDraw.Draw(lienzo).text(
+        posicion,
+        texto,
+        font=fuente,
+        fill=(color[2], color[1], color[0]),
+        anchor="ls",
+    )
+    imagen[:] = cv2.cvtColor(np.asarray(lienzo), cv2.COLOR_RGB2BGR)
+
+
+@lru_cache(maxsize=32)
+def _fuente_tarjeta(tamano: int, negrita: bool) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    sufijo = "Bold" if negrita else "Regular"
+    segoe = "segoeuib.ttf" if negrita else "segoeui.ttf"
+    arial = "arialbd.ttf" if negrita else "arial.ttf"
+    candidatos = (
+        Path("C:/Windows/Fonts") / f"Inter-{sufijo}.ttf",
+        Path("C:/Windows/Fonts") / "Inter.ttf",
+        Path("C:/Windows/Fonts") / segoe,
+        Path("C:/Windows/Fonts") / arial,
+        Path("/usr/share/fonts/truetype/inter") / f"Inter-{sufijo}.ttf",
+        Path("/usr/share/fonts/truetype/msttcorefonts") / ("Arial_Bold.ttf" if negrita else "Arial.ttf"),
+        Path("/usr/share/fonts/truetype/dejavu") / ("DejaVuSans-Bold.ttf" if negrita else "DejaVuSans.ttf"),
+        Path("/Library/Fonts") / ("Arial Bold.ttf" if negrita else "Arial.ttf"),
+    )
+    for candidato in candidatos:
+        if candidato.is_file():
+            try:
+                return ImageFont.truetype(str(candidato), tamano)
+            except OSError:
+                continue
+    return ImageFont.load_default(size=tamano)
+
+
+def _encajar_imagen(imagen: np.ndarray, tamano: tuple[int, int]) -> np.ndarray:
+    ancho, alto = tamano
+    salida = np.full((alto, ancho, 3), (246, 248, 246), dtype=np.uint8)
+    escala = min(ancho / imagen.shape[1], alto / imagen.shape[0])
+    dimensiones = (max(1, round(imagen.shape[1] * escala)), max(1, round(imagen.shape[0] * escala)))
+    redimensionada = cv2.resize(imagen, dimensiones, interpolation=cv2.INTER_AREA)
+    x = (ancho - dimensiones[0]) // 2
+    y = (alto - dimensiones[1]) // 2
+    salida[y:y + dimensiones[1], x:x + dimensiones[0]] = redimensionada
+    return salida
+
+
+def _rectangulo_redondeado(
+    imagen: np.ndarray,
+    inicio: tuple[int, int],
+    fin: tuple[int, int],
+    color: tuple[int, int, int],
+    *,
+    radio: int = 16,
+    grosor: int = -1,
+) -> None:
+    x1, y1 = inicio
+    x2, y2 = fin
+    radio = min(radio, (x2 - x1) // 2, (y2 - y1) // 2)
+    if grosor < 0:
+        cv2.rectangle(imagen, (x1 + radio, y1), (x2 - radio, y2), color, -1)
+        cv2.rectangle(imagen, (x1, y1 + radio), (x2, y2 - radio), color, -1)
+        for centro in (
+            (x1 + radio, y1 + radio),
+            (x2 - radio, y1 + radio),
+            (x1 + radio, y2 - radio),
+            (x2 - radio, y2 - radio),
+        ):
+            cv2.circle(imagen, centro, radio, color, -1, cv2.LINE_AA)
+        return
+    cv2.line(imagen, (x1 + radio, y1), (x2 - radio, y1), color, grosor, cv2.LINE_AA)
+    cv2.line(imagen, (x1 + radio, y2), (x2 - radio, y2), color, grosor, cv2.LINE_AA)
+    cv2.line(imagen, (x1, y1 + radio), (x1, y2 - radio), color, grosor, cv2.LINE_AA)
+    cv2.line(imagen, (x2, y1 + radio), (x2, y2 - radio), color, grosor, cv2.LINE_AA)
+    for centro, angulos in (
+        ((x1 + radio, y1 + radio), (180, 270)),
+        ((x2 - radio, y1 + radio), (270, 360)),
+        ((x1 + radio, y2 - radio), (90, 180)),
+        ((x2 - radio, y2 - radio), (0, 90)),
+    ):
+        cv2.ellipse(imagen, centro, (radio, radio), 0, *angulos, color, grosor, cv2.LINE_AA)
+
+
+def _pegar_imagen_redondeada(
+    destino: np.ndarray,
+    imagen: np.ndarray,
+    posicion: tuple[int, int],
+    tamano: tuple[int, int],
+    radio: int = 14,
+) -> None:
+    x, y = posicion
+    ancho, alto = tamano
+    encajada = _encajar_imagen(imagen, tamano)
+    mascara = np.zeros((alto, ancho), dtype=np.uint8)
+    cv2.rectangle(mascara, (radio, 0), (ancho - radio, alto), 255, -1)
+    cv2.rectangle(mascara, (0, radio), (ancho, alto - radio), 255, -1)
+    for centro in (
+        (radio, radio),
+        (ancho - radio, radio),
+        (radio, alto - radio),
+        (ancho - radio, alto - radio),
+    ):
+        cv2.circle(mascara, centro, radio, 255, -1, cv2.LINE_AA)
+    region = destino[y:y + alto, x:x + ancho]
+    region[mascara > 0] = encajada[mascara > 0]
+
+
+def _generar_tarjeta_compartir(registro: Analisis, imagenes_resaltadas: list[np.ndarray]) -> bytes:
+    ancho, alto = 900, 1200
+    verde_oscuro = (49, 59, 16)
+    verde = (79, 102, 35)
+    verde_claro = (233, 240, 230)
+    tinta = (47, 56, 23)
+    tenue = (116, 130, 116)
+    linea = (227, 234, 227)
+    tarjeta = np.full((alto, ancho, 3), (244, 246, 243), dtype=np.uint8)
+    _rectangulo_redondeado(tarjeta, (28, 28), (872, 1172), (255, 255, 255), radio=26)
+    _rectangulo_redondeado(tarjeta, (52, 50), (100, 98), verde, radio=12)
+    _texto_tarjeta(tarjeta, "E", (69, 83), escala=0.62, color=(255, 255, 255), grosor=2)
+    _texto_tarjeta(tarjeta, "ESCALA", (114, 68), escala=0.63, color=verde_oscuro, grosor=2)
+    _texto_tarjeta(tarjeta, "REPORTE DE ANÁLISIS", (114, 91), escala=0.34, color=tenue)
+    detalle = registro.detalle
+    tejido = {"exterior": "Exterior", "cascara": "Cáscara", "pulpa": "Pulpa"}.get(
+        detalle.tipo_tejido if detalle else "", "Fruto"
+    )
+    _texto_tarjeta(
+        tarjeta,
+        f"{registro.tipo_fruto.capitalize()} | {tejido}",
+        (52, 132),
+        escala=0.55,
+        color=tinta,
+        grosor=2,
+    )
+    _rectangulo_redondeado(tarjeta, (52, 145), (848, 179), verde_claro, radio=12)
+    _texto_tarjeta(tarjeta, f"MUESTRA  {registro.etiqueta or 'Sin etiqueta'}", (68, 168), escala=0.43, color=verde_oscuro, grosor=1)
+
+    _rectangulo_redondeado(tarjeta, (52, 195), (848, 322), verde_claro, radio=18)
+    _texto_tarjeta(tarjeta, "PORCENTAJE DE DAÑO", (76, 230), escala=0.4, color=tenue)
+    _texto_tarjeta(
+        tarjeta,
+        f"{float(registro.porcentaje_danio):.2f}%",
+        (74, 296),
+        escala=1.38,
+        color=verde,
+        grosor=3,
+    )
+    if detalle:
+        _rectangulo_redondeado(tarjeta, (568, 237), (822, 286), (255, 255, 255), radio=20)
+        _texto_tarjeta(
+            tarjeta,
+            f"GRADO {detalle.grado}  |  {registro.nivel.upper()}",
+            (588, 268),
+            escala=0.38,
+            color=verde_oscuro,
+            ancho_maximo=215,
+        )
+
+    _texto_tarjeta(tarjeta, "DAÑO Y CONTORNO", (52, 367), escala=0.57, color=verde_oscuro, grosor=2)
+    _texto_tarjeta(tarjeta, "Daño en rojo  |  Contorno en verde", (52, 389), escala=0.38, color=tenue)
+    if not imagenes_resaltadas:
+        raise HTTPException(502, "El análisis no tiene fotografías para compartir.")
+    cantidad_vistas = min(len(imagenes_resaltadas), 2)
+    alto_panel = 350
+    ancho_panel = 796 if cantidad_vistas == 1 else 388
+    alto_imagen = 285 if cantidad_vistas == 1 else 270
+    inicio_imagenes = 402
+    for indice, resaltada in enumerate(imagenes_resaltadas[:2]):
+        x = 52 + indice * 408 if cantidad_vistas == 2 else 52
+        y = inicio_imagenes
+        _rectangulo_redondeado(tarjeta, (x, y), (x + ancho_panel, y + alto_panel), (255, 255, 255), radio=16, grosor=1)
+        _rectangulo_redondeado(tarjeta, (x + 16, y + 12), (x + 124, y + 38), verde_claro, radio=13)
+        _texto_tarjeta(tarjeta, f"VISTA {indice + 1}", (x + 29, y + 30), escala=0.34, color=verde_oscuro, grosor=1)
+        ancho_imagen = ancho_panel - 32
+        posicion_imagen = (x + 16, y + 48)
+        _pegar_imagen_redondeada(tarjeta, resaltada, posicion_imagen, (ancho_imagen, alto_imagen), radio=14)
+        _rectangulo_redondeado(
+            tarjeta,
+            (posicion_imagen[0], posicion_imagen[1]),
+            (posicion_imagen[0] + ancho_imagen, posicion_imagen[1] + alto_imagen),
+            linea,
+            radio=14,
+            grosor=1,
+        )
+
+    inicio_datos = inicio_imagenes + alto_panel + 36
+    _texto_tarjeta(tarjeta, "DATOS DEL ANÁLISIS", (52, inicio_datos), escala=0.52, color=verde_oscuro, grosor=2)
+    fecha = registro.fecha.astimezone().strftime("%d/%m/%Y %H:%M")
+    campos = [
+        ("Muestra", registro.etiqueta or "Sin etiqueta"),
+        ("Tratamiento", registro.tratamiento.nombre if registro.tratamiento else "Sin especificar"),
+        ("Temperatura", f"{registro.temperatura_c} °C" if registro.temperatura_c is not None else "Sin especificar"),
+        ("Almacenamiento", f"{registro.dias_almacenamiento} días" if registro.dias_almacenamiento is not None else "Sin especificar"),
+        ("Fecha", fecha),
+        ("Metodo", detalle.metodo.upper() if detalle else "No especificado"),
+    ]
+    if detalle and detalle.calibracion_disponible:
+        campos.extend([
+            ("Área total", f"{detalle.area_total_cm2} cm²"),
+            ("Área dañada", f"{detalle.area_danio_cm2} cm²"),
+            ("Tamaño", f"{detalle.tamano_ancho_cm} × {detalle.tamano_alto_cm} cm"),
+        ])
+    else:
+        campos.extend([
+            ("Área total", f"{detalle.area_total_px if detalle else 0} px"),
+            ("Área dañada", f"{detalle.area_danio_px if detalle else 0} px"),
+        ])
+
+    y_dato = inicio_datos + 20
+    for indice, (etiqueta, valor) in enumerate(campos):
+        columna = indice % 2
+        fila = indice // 2
+        x = 52 + columna * 408
+        y = y_dato + fila * 46
+        _rectangulo_redondeado(tarjeta, (x, y), (x + 392, y + 40), (248, 250, 248), radio=9)
+        _rectangulo_redondeado(tarjeta, (x, y), (x + 3, y + 40), linea, radio=2)
+        _texto_tarjeta(tarjeta, etiqueta.upper(), (x + 12, y + 14), escala=0.29, color=tenue)
+        _texto_tarjeta(tarjeta, str(valor), (x + 12, y + 32), escala=0.39, color=tinta, ancho_maximo=365)
+
+    y_extra = y_dato + ((len(campos) + 1) // 2) * 46 + 18
+    if registro.comentario_tratamiento:
+        _texto_tarjeta(tarjeta, f"COMENTARIO: {registro.comentario_tratamiento}", (56, y_extra), escala=0.34, color=tenue)
+        y_extra += 22
+    if registro.resultados:
+        _texto_tarjeta(tarjeta, f"RESULTADO: {registro.resultados}", (56, y_extra), escala=0.34, color=tenue)
+    _texto_tarjeta(tarjeta, "ESCALA  |  Evaluación de calidad de frutos", (56, 1150), escala=0.32, color=tenue)
+    correcto, jpg = cv2.imencode(".jpg", tarjeta, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    if not correcto:
+        raise HTTPException(500, "No se pudo generar la tarjeta de análisis.")
+    return jpg.tobytes()
 
 
 def _decodificar_mascara_storage(contenido: bytes) -> np.ndarray:
@@ -758,6 +1006,55 @@ async def obtener_analisis(
     if registro is None:
         raise HTTPException(404, "El análisis no existe.")
     return await _serializar(registro, usuario.id)
+
+
+@router.get(
+    "/{analisis_id}/compartir",
+    summary="Generar tarjeta JPG para compartir un análisis propio",
+    response_class=Response,
+    responses={200: {"content": {"image/jpeg": {}}, "description": "Tarjeta JPG 3:4"}},
+)
+async def compartir_analisis(
+    analisis_id: int,
+    usuario: Usuario = Depends(get_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    registro = db.scalar(
+        select(Analisis)
+        .where(Analisis.id == analisis_id, Analisis.usuario_id == usuario.id)
+        .options(
+            selectinload(Analisis.detalle),
+            selectinload(Analisis.vistas),
+            selectinload(Analisis.tratamiento),
+        )
+    )
+    if registro is None:
+        raise HTTPException(404, "El análisis no existe.")
+    imagenes_resaltadas = []
+    for vista in sorted(registro.vistas, key=lambda item: item.orden):
+        original_bytes, mascara_fruto_bytes, mascara_danio_bytes = await asyncio.gather(
+            run_in_threadpool(obtener_objeto_opcional, vista.original_path),
+            run_in_threadpool(obtener_objeto_opcional, vista.mascara_fruto_path),
+            run_in_threadpool(obtener_objeto_opcional, vista.mascara_danio_path),
+        )
+        if original_bytes is None or mascara_fruto_bytes is None or mascara_danio_bytes is None:
+            raise HTTPException(502, "Faltan las fotografías o máscaras privadas del análisis.")
+        mascara_fruto = _decodificar_mascara_storage(mascara_fruto_bytes)
+        mascara_danio = _decodificar_mascara_storage(mascara_danio_bytes)
+        if mascara_fruto.shape != mascara_danio.shape:
+            raise HTTPException(502, "Las máscaras privadas del análisis tienen dimensiones distintas.")
+        mascara_danio = cv2.bitwise_and(mascara_danio, mascara_fruto)
+        resaltada_bytes = _imagen_resaltada(original_bytes, mascara_fruto, mascara_danio)
+        resaltada = cv2.imdecode(np.frombuffer(resaltada_bytes, np.uint8), cv2.IMREAD_COLOR)
+        if resaltada is None:
+            raise HTTPException(502, "No se pudo reconstruir la imagen resaltada del análisis.")
+        imagenes_resaltadas.append(resaltada)
+    tarjeta = await run_in_threadpool(_generar_tarjeta_compartir, registro, imagenes_resaltadas)
+    return Response(
+        content=tarjeta,
+        media_type="image/jpeg",
+        headers={"Content-Disposition": f'attachment; filename="escala-analisis-{registro.id}.jpg"'},
+    )
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, summary="Guardar un análisis e imágenes privadas")

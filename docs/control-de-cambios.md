@@ -380,6 +380,8 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | 3 | `GET /api/auth/google/config` entrega el Client ID público para el frontend | `auth.py` | No hay que recompilar el frontend para activarlo |
 | 4 | Soporte muestra "Equipo de desarrollo" (Germán Díaz, Omar Jiménez, Rodrigo Parida) y el correo de contacto | `App.tsx`, `App.css` | Dar a conocer a los desarrolladores |
 | 5 | Página pública de aviso de privacidad (`/privacidad.html`) con enlace en el pie; excluida del service worker para que abra directo | `public/privacidad.html`, `vite.config.ts`, `App.tsx` | Requisito de Google para publicar la pantalla de consentimiento |
+| 6 | Logos del Tec dentro de la sección "Equipo de desarrollo" de Soporte; el pie dice "Desarrollado por…" con el enlace de privacidad | `App.tsx`, `App.css` | Reunir institución, equipo y contacto en un solo lugar |
+| 7 | Mi perfil avisa a las cuentas creadas con Google que deben crear una contraseña con "¿Olvidaste tu contraseña?" antes de cambiar el correo, la contraseña o eliminar la cuenta | `perfil/Perfil.tsx` | Evitar que parezca un error |
 
 **Base de datos:** sin cambios (la cuenta de Google usa una contraseña aleatoria que nadie conoce).
 **Límites:** una cuenta creada con Google no tiene contraseña conocida; para cambiarla o eliminar la cuenta desde Mi perfil primero debe usar "¿Olvidaste tu contraseña?".
