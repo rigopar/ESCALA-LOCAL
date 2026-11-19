@@ -744,4 +744,4 @@ label.button { cursor: pointer; }
 /* Equipo de desarrollo dentro de Soporte */
 .help-equipo { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line, #e3eae5); }
 .help-equipo ul { margin: 0; padding-left: 18px; color: #3d5a4f; font-size: 13px; line-height: 1.5; }
-.credits a { color: inherit; text-decoration: underline; }
+.credits a { color: var(--green-700); font-weight: 600; text-decoration: underline; }
