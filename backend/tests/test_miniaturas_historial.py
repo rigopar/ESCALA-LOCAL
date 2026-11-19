@@ -2,6 +2,8 @@
 import json
 from datetime import datetime, timezone
 
+import cv2
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -15,6 +17,7 @@ import storage
 from database import Base, get_db
 from models import Analisis, AnalisisDetalle, AnalisisVista, Usuario
 from seguridad import crear_token
+from tests.conftest import a_bytes, foto_fruto
 
 
 # --- storage.crear_urls_firmadas -------------------------------------------------
@@ -130,3 +133,35 @@ def test_lista_sale_sin_miniaturas_si_storage_falla(api, monkeypatch):
     r = cliente.get("/api/analisis", headers=cabeceras)
     assert r.status_code == 200
     assert [e["imagen"] for e in r.json()["elementos"]] == [None, None, None]
+
+
+def test_compartir_genera_jpg_3_4_con_comparacion(api, monkeypatch):
+    cliente, cabeceras = api
+    foto = foto_fruto(manchas=2)
+    mascara_fruto = np.full(foto.shape[:2], 255, dtype=np.uint8)
+    mascara_danio = np.zeros_like(mascara_fruto)
+    cv2.circle(mascara_danio, (foto.shape[1] // 2, foto.shape[0] // 2), 45, 255, -1)
+    objetos = {
+        "jpg": a_bytes(foto),
+        "mf": a_bytes(mascara_fruto, ".png"),
+        "md": a_bytes(mascara_danio, ".png"),
+    }
+
+    def obtener(ruta):
+        return objetos["jpg"] if ruta.endswith(".jpg") else objetos[ruta]
+
+    monkeypatch.setattr(analisis, "obtener_objeto_opcional", obtener)
+    registro = cliente.get("/api/analisis", headers=cabeceras).json()["elementos"][0]
+    respuesta = cliente.get(f"/api/analisis/{registro['serverId']}/compartir", headers=cabeceras)
+
+    assert respuesta.status_code == 200
+    assert respuesta.headers["content-type"] == "image/jpeg"
+    tarjeta = cv2.imdecode(np.frombuffer(respuesta.content, np.uint8), cv2.IMREAD_COLOR)
+    assert tarjeta.shape[:2] == (1200, 900)
+    assert respuesta.headers["content-disposition"].endswith(".jpg\"")
+
+
+def test_compartir_requiere_autenticacion_y_analisis_propio(api):
+    cliente, cabeceras = api
+    assert cliente.get("/api/analisis/1/compartir").status_code == 401
+    assert cliente.get("/api/analisis/999/compartir", headers=cabeceras).status_code == 404
