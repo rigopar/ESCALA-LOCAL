@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aviso de privacidad · Escala</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+  :root { --verde: #103b31; --texto: #1d2b26; --suave: #5b6f66; --linea: #e3eae5; --fondo: #f4f6f4; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fondo); color: var(--texto); font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 56px; }
+  header { margin-bottom: 8px; }
+  .marca { display: inline-flex; align-items: center; gap: 8px; color: var(--verde); font-weight: 700; font-size: 22px; text-decoration: none; }
+  .marca span { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--verde); color: #fff; font-size: 18px; }
+  h1 { margin: 20px 0 4px; font-size: 28px; color: var(--verde); }
+  h2 { margin: 28px 0 6px; font-size: 18px; color: var(--verde); }
+  p, li { color: var(--texto); }
+  ul { padding-left: 22px; }
+  .fecha { color: var(--suave); font-size: 14px; margin: 0 0 12px; }
+  .tarjeta { background: #fff; border: 1px solid var(--linea); border-radius: 14px; padding: 8px 24px 24px; }
+  a { color: #1b6b57; }
+  footer { margin-top: 24px; color: var(--suave); font-size: 13px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="marca" href="/"><span aria-hidden="true">e</span>escala</a>
+  </header>
+  <div class="tarjeta">
+    <h1>Aviso de privacidad</h1>
+    <p class="fecha">Última actualización: 19 de noviembre de 2026</p>
+    <p>Escala es un proyecto escolar del Instituto Tecnológico de Tepic (TecNM). Es una aplicación web que estima el porcentaje de daño superficial en aguacates y jitomates a partir de fotografías. Este aviso explica qué datos guarda la aplicación, para qué los usa y cómo puedes borrarlos.</p>
+
+    <h2>Qué datos guardamos</h2>
+    <ul>
+      <li><strong>Datos de tu cuenta:</strong> nombre, correo electrónico y tu contraseña, que se guarda cifrada (nunca en texto legible). Si lo agregas, también tu foto de perfil.</li>
+      <li><strong>Datos de tus análisis:</strong> las fotografías de los frutos que subes, la máscara de daño calculada, el porcentaje y el grado, y lo que captures en la muestra: etiqueta, tratamiento, temperatura, días de almacenamiento, comentarios y resultados.</li>
+      <li><strong>Datos técnicos mínimos:</strong> la sesión se guarda como un token en tu navegador para mantenerte dentro de la aplicación. No usamos cookies de publicidad ni de seguimiento.</li>
+    </ul>
+
+    <h2>Si entras con Google</h2>
+    <p>Al usar "Continuar con Google" recibimos únicamente tu <strong>nombre y tu correo electrónico</strong>, y que Google confirmó ese correo. Solo se usan para crear o encontrar tu cuenta de Escala. No accedemos a tu Gmail, a tus contactos, a tu Drive ni a ningún otro dato de tu cuenta de Google, y no publicamos nada en tu nombre.</p>
+
+    <h2>Para qué los usamos</h2>
+    <ul>
+      <li>Calcular y mostrar el daño de tus frutos y guardar tu historial.</li>
+      <li>Identificarte para que solo tú veas tus análisis.</li>
+      <li>Enviarte correos de la cuenta: verificación del correo, recuperación de contraseña y avisos de seguridad.</li>
+      <li>Mejorar el modelo de análisis del proyecto, sin hacer públicas tus fotografías ni identificarte.</li>
+    </ul>
+    <p>No vendemos ni compartimos tus datos con terceros con fines comerciales.</p>
+
+    <h2>Dónde se guardan y quién los ve</h2>
+    <p>Los datos se almacenan en servicios en la nube que usa el proyecto (base de datos y almacenamiento de fotos en Supabase, y alojamiento en Vercel). Solo tú ves tus análisis desde la aplicación. Las personas del equipo de desarrollo pueden acceder a la base de datos solo para mantener el sistema.</p>
+
+    <h2>Cuánto tiempo los conservamos</h2>
+    <p>Mientras tu cuenta exista. Si la eliminas, se borran tu cuenta, tus análisis, tus fotografías y tu foto de perfil. Los tratamientos son opciones compartidas por todos los usuarios y se conservan.</p>
+
+    <h2>Tus derechos</h2>
+    <ul>
+      <li>Ver y corregir tu nombre, tu correo y tu contraseña desde <strong>Mi perfil</strong>.</li>
+      <li>Eliminar tu cuenta y tus datos desde <strong>Mi perfil → Eliminar cuenta</strong>. Si entraste con Google y no tienes contraseña, usa antes "¿Olvidaste tu contraseña?" para crear una.</li>
+      <li>Retirar el acceso de Escala a tu cuenta de Google en <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>.</li>
+    </ul>
+
+    <h2>Cambios y contacto</h2>
+    <p>Si este aviso cambia, actualizaremos la fecha de arriba. Para dudas o para pedir que borremos tus datos, escríbenos a <a href="mailto:escala.itt.soporte@gmail.com">escala.itt.soporte@gmail.com</a>.</p>
+  </div>
+  <footer>Proyecto Escala · Instituto Tecnológico de Tepic · <a href="/">Volver a la aplicación</a></footer>
+</main>
+</body>
+</html>

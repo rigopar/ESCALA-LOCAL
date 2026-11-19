@@ -379,6 +379,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | 2 | `POST /api/auth/google` verifica el ID token (firma RS256 con las llaves públicas de Google, audiencia, emisor y vencimiento), exige correo verificado por Google y entrega la sesión normal; crea la cuenta o la une a la del mismo correo | `google_login.py`, `auth.py` | Acceso con cuenta de Google |
 | 3 | `GET /api/auth/google/config` entrega el Client ID público para el frontend | `auth.py` | No hay que recompilar el frontend para activarlo |
 | 4 | Soporte muestra "Equipo de desarrollo" (Germán Díaz, Omar Jiménez, Rodrigo Parida) y el correo de contacto | `App.tsx`, `App.css` | Dar a conocer a los desarrolladores |
+| 5 | Página pública de aviso de privacidad (`/privacidad.html`) con enlace en el pie; excluida del service worker para que abra directo | `public/privacidad.html`, `vite.config.ts`, `App.tsx` | Requisito de Google para publicar la pantalla de consentimiento |
 
 **Base de datos:** sin cambios (la cuenta de Google usa una contraseña aleatoria que nadie conoce).
 **Límites:** una cuenta creada con Google no tiene contraseña conocida; para cambiarla o eliminar la cuenta desde Mi perfil primero debe usar "¿Olvidaste tu contraseña?".

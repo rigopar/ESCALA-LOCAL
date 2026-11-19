@@ -31,7 +31,7 @@ export default defineConfig({
       workbox: {
         // Solo se guarda la parte visual. Las peticiones a la API y a los datos nunca pasan por el caché
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/privacidad\.html$/],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         // heic-to pesa varios MB y solo se usa con fotos HEIF: se descarga cuando hace falta, no al instalar
         globIgnores: ['**/heic-to*', '**/libheif*'],
