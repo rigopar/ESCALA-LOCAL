@@ -35,6 +35,8 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 .sidebar { display: none; }
 .workspace { min-width: 0; }
+.app-shell:not(.app-shell--auth) .workspace { display: flex; min-height: 100vh; flex-direction: column; }
+.app-shell:not(.app-shell--auth) .page-content { flex: 1; }
 .topbar {
   position: relative;
   z-index: 3;
@@ -162,6 +164,9 @@ small { display: block; color: #7d8983; font-size: 11px; line-height: 1.55; }
 .button--secondary { background: #fff; }
 .button--danger { border-color: var(--danger); background: var(--danger); color: #fff; }
 .button--danger:hover { border-color: #8f302f; background: #8f302f; }
+.button--whatsapp { border-color: #b7dfc2; background: #e8f7ed; color: #176b3a; }
+.button--whatsapp:hover { border-color: #75c48b; background: #dcf2e3; }
+.button--whatsapp svg { flex: 0 0 auto; }
 .button:disabled { cursor: wait; opacity: .6; }
 .button--wide { margin-bottom: 0; }
 label.button { cursor: pointer; }
@@ -581,8 +586,6 @@ label.button { cursor: pointer; }
   .filters-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filters-row > label:first-child { grid-column: 1 / -1; }
   .filter-card > .button { width: 100%; }
-  /* El pie deja espacio para la barra de navegación fija de abajo; si no, tapa el final de cada página */
-  .app-shell:not(.app-shell--auth) .institutional-footer { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
 }
 
 @media (min-width: 900px) and (max-width: 1199px) {
@@ -667,26 +670,39 @@ label.button { cursor: pointer; }
 .sidebar-profile__link strong { overflow: hidden; color: #f4f7f5; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-profile__link small { display: block; overflow: hidden; color: #96aaa0; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 
-/* --- Pie institucional -------------------------------------------------------- */
-.institutional-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 18px; margin-top: 8px; padding: 18px 16px 22px; border-top: 1px solid var(--line); }
-.institutional-footer img { width: auto; height: 34px; max-width: 100%; }
+/* --- Créditos institucionales en el pie --------------------------------------- */
+.topbar-institutional { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; justify-content: center; }
+.topbar-institutional img { width: auto; height: 30px; max-width: 110px; object-fit: contain; }
+.institutional-footer { display: flex; width: 100%; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; margin-top: auto; padding: 14px clamp(16px, 2.5vw, 38px); border-top: 1px solid var(--line); background: #fff; }
 .institutional-footer small { color: var(--muted); font-size: 11px; }
-.institutional-footer--acceso { margin: 0; padding: 6px 16px 22px; border: 0; }
+.institutional-footer .credits { text-align: left; }
+.footer-institucion { display: grid; justify-items: end; gap: 2px; text-align: right; }
+.footer-institucion small,
+.footer-institucion a { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.footer-institucion a { text-decoration: none; }
+.footer-institucion a:hover { color: var(--green-700); text-decoration: underline; }
+.institutional-footer--acceso { justify-content: center; margin: 0; padding: 6px 16px 22px; border: 0; background: transparent; }
 .credits { color: var(--muted); font-size: 12px; letter-spacing: .01em; text-align: center; }
 .credits strong { color: var(--green-700); font-weight: 700; }
 /* Logos del Tec arriba a la izquierda de las pantallas de acceso */
 .institutional-header { display: flex; justify-content: flex-start; padding: 16px 16px 0; }
 .institutional-header img { width: 190px; max-width: 100%; height: auto; }
-.footer-institucion { color: var(--muted); font-size: 11px; }
 @media (min-width: 900px) {
-  /* Créditos a la izquierda, logo al centro e institución a la derecha */
-  .institutional-footer { display: grid; grid-template-columns: 1fr auto 1fr; padding: 14px clamp(20px, 2.5vw, 38px); }
-  .institutional-footer .credits { justify-self: start; text-align: left; }
-  .institutional-footer .footer-institucion { justify-self: end; text-align: right; }
   .institutional-footer--acceso { display: flex; justify-content: center; }
   .app-shell--auth { position: relative; }
   .institutional-header { position: absolute; top: 22px; left: 30px; padding: 0; }
   .institutional-header img { width: 240px; }
+}
+@media (max-width: 899px) {
+  .topbar { flex-wrap: wrap; }
+  .topbar-institutional { order: 3; flex: 1 0 100%; }
+  .app-shell:not(.app-shell--auth) .institutional-footer { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 700px) {
+  .institutional-footer { flex-direction: column; justify-content: center; }
+  .institutional-footer .credits { text-align: center; }
+  .footer-institucion { justify-items: center; text-align: center; }
+  .institutional-footer--acceso { padding-bottom: 22px; }
 }
 
 /* --- Mi perfil ----------------------------------------------------------------- */
