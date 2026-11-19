@@ -8,6 +8,7 @@ import {
   type ErroresFormulario,
 } from './auth/validacion'
 import { Avatar, CampoAcceso, InputContrasena, PageHeading, RequisitosContrasena } from './componentes/Comunes'
+import { BotonGoogle } from './componentes/BotonGoogle'
 import { Perfil } from './perfil/Perfil'
 import logosTec from './assets/logos-tec.png'
 import './App.css'
@@ -333,7 +334,7 @@ if (TOKEN_RESTABLECER) window.history.replaceState(null, '', window.location.pat
 const TOKEN_VERIFICAR = new URLSearchParams(window.location.search).get('verificar')
 if (TOKEN_VERIFICAR) window.history.replaceState(null, '', window.location.pathname)
 const TEXTO_SIN_VERIFICAR = 'Verifica tu correo'
-const AUTORES = ['Germán Díaz', 'Omar Jiménez', 'Rodrigo Parida']
+const AUTORES = ['Germán Díaz', 'Omar Jiménez', 'Rodrigo Parida']  // equipo de desarrollo
 
 function mensajeDeError(error: unknown) {
   return error instanceof ErrorApi ? error.message : 'Ocurrió un error inesperado. Inténtalo de nuevo.'
@@ -442,7 +443,7 @@ function FotoEditable({
 }
 
 function App() {
-  const { estado: estadoSesion, usuario, iniciarSesion, registrar, cerrarSesion, peticionConSesion } = useAuth()
+  const { estado: estadoSesion, usuario, iniciarSesion, iniciarSesionConGoogle, registrar, cerrarSesion, peticionConSesion } = useAuth()
   const [fotoPerfil, setFotoPerfil] = useState<string | null>(null)
   const [vistaElegida, setVista] = useState<Vista>(TOKEN_RESTABLECER ? 'nueva-contrasena' : TOKEN_VERIFICAR ? 'inicio-sesion' : 'inicio')
   // Sin sesión solo se pueden ver las pantallas de acceso
@@ -1690,6 +1691,12 @@ function App() {
     void enviarAcceso(validarLogin(correo, contrasena), () => iniciarSesion(correo, contrasena))
   }
 
+  const entrarConGoogle = (credencial: string) => {
+    setCorreoAcceso('')
+    setReenvioMensaje('')
+    void enviarAcceso({}, () => iniciarSesionConGoogle(credencial))
+  }
+
   const confirmarRegistro = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const datos = new FormData(event.currentTarget)
@@ -1802,6 +1809,11 @@ function App() {
                     )}
                     <a className="button button--secondary" href={enlaceReporte(usuario?.nombre ?? '', usuario?.correo ?? '', vista, mensajeError)}>Reportar un problema</a>
                     <small>También puedes escribirnos a <a href={`mailto:${CORREO_SOPORTE}`}>{CORREO_SOPORTE}</a></small>
+                    <div className="help-equipo">
+                      <strong>Equipo de desarrollo</strong>
+                      <ul>{AUTORES.map((autor) => <li key={autor}>{autor}</li>)}</ul>
+                      <small>Contacto: <a href={`mailto:${CORREO_SOPORTE}`}>{CORREO_SOPORTE}</a></small>
+                    </div>
                   </div>
                 )}
               </div>
@@ -1863,6 +1875,7 @@ function App() {
               {enviandoAcceso ? 'Iniciando sesión…' : 'Iniciar sesión'}
             </button>
           </form>
+          <BotonGoogle alRecibir={entrarConGoogle} />
           <p className="auth-switch">¿Aún no tienes cuenta? <button className="text-button" onClick={() => irA('registro')}>Crear cuenta</button></p>
           <small>Tu sesión se mantiene en este navegador hasta que la cierres o expire.</small>
         </section>
@@ -1896,6 +1909,7 @@ function App() {
               {enviandoAcceso ? 'Creando cuenta…' : 'Crear cuenta'}
             </button>
           </form>
+          <BotonGoogle alRecibir={entrarConGoogle} texto="signup_with" />
           <p className="auth-switch">¿Ya tienes cuenta? <button className="text-button" onClick={() => irA('inicio-sesion')}>Iniciar sesión</button></p>
           <small>Tu cuenta se guarda en la base de datos de Escala; la contraseña se almacena cifrada.</small>
         </section>

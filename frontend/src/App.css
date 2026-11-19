@@ -734,3 +734,13 @@ label.button { cursor: pointer; }
   .profile-hero__acciones { grid-column: auto; flex-direction: column; align-items: stretch; }
   .profile-hero__acciones small { max-width: 190px; }
 }
+
+/* Inicio de sesión con Google */
+.google-acceso { display: grid; gap: 12px; margin-top: 4px; }
+.google-separador { display: flex; align-items: center; gap: 10px; color: #6a7f76; font-size: 13px; }
+.google-separador::before, .google-separador::after { content: ""; flex: 1; height: 1px; background: var(--line, #e3eae5); }
+.google-boton { display: flex; justify-content: center; min-height: 44px; }
+
+/* Equipo de desarrollo dentro de Soporte */
+.help-equipo { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line, #e3eae5); }
+.help-equipo ul { margin: 0; padding-left: 18px; color: #3d5a4f; font-size: 13px; line-height: 1.5; }

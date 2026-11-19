@@ -15,6 +15,8 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ✅ Listo | GET | `/api/salud` | — | `200` `{estado, base_datos, analizador, modelo_yolo_listo, modelos_yolo}` | — (siempre 200; el estado de la BD va en `base_datos`) | RNF-05 |
 | ✅ Listo | POST | `/api/auth/registro` | JSON `RegistroEntrada` | `201` `UsuarioPublico` (y envía un correo de bienvenida) | `409` correo repetido · `422` datos inválidos | RF-01, RNF-06 |
 | ✅ Listo | POST | `/api/auth/login` | JSON `LoginEntrada` | `200` `TokenSalida` | `401` credenciales incorrectas · `403` cuenta desactivada · `429` bloqueado por intentos · `422` | RF-02, RNF-12 |
+| ✅ Listo | GET | `/api/auth/google/config` | — | `200` `{client_id}` (null si está apagado) | — | Acceso con Google |
+| ✅ Listo | POST | `/api/auth/google` | JSON `{credencial}` (ID token de Google) | `200` `TokenSalida` | `401` token inválido · `403` correo sin verificar o cuenta desactivada · `503` sin configurar · `422` | Acceso con Google |
 | ✅ Listo | GET | `/api/auth/yo` 🔒 | — | `200` `UsuarioPublico` | `401` sin token, token inválido, expirado o emitido antes de cambiar la contraseña | RF-02 |
 | ✅ Listo | POST | `/api/auth/recuperar` | JSON `{correo}` | `202` `{detail}` (misma respuesta exista o no la cuenta) | `422` correo inválido | RF-03 |
 | ✅ Listo | POST | `/api/auth/restablecer` | JSON `{token, contrasena}` | `200` `{detail}` | `400` enlace inválido, usado o vencido · `422` contraseña inválida | RF-03 |

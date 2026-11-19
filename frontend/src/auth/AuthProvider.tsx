@@ -59,6 +59,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return respuesta.usuario
   }, [abrirSesion])
 
+  const iniciarSesionConGoogle = useCallback(async (credencial: string) => {
+    const respuesta = await api.iniciarSesionConGoogle(credencial)
+    abrirSesion(crearSesion(respuesta))
+    return respuesta.usuario
+  }, [abrirSesion])
+
   const registrar = useCallback(async (datos: api.DatosRegistro) => {
     const correo = datos.correo.trim()
     const creado = await api.registrar({ ...datos, nombre: datos.nombre.trim(), correo })
@@ -93,12 +99,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     estado,
     usuario: sesion?.usuario ?? null,
     iniciarSesion,
+    iniciarSesionConGoogle,
     registrar,
     cerrarSesion,
     actualizarUsuario,
     renovarSesion,
     peticionConSesion,
-  }), [estado, sesion, iniciarSesion, registrar, cerrarSesion, actualizarUsuario, renovarSesion, peticionConSesion])
+  }), [estado, sesion, iniciarSesion, iniciarSesionConGoogle, registrar, cerrarSesion, actualizarUsuario, renovarSesion, peticionConSesion])
 
   return <ContextoAuth value={valor}>{children}</ContextoAuth>
 }

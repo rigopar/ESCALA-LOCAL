@@ -26,6 +26,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-019 | 2026-11-13 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · SQL ya ejecutado en Supabase (2026-11-13) |
 | CC-020 | 2026-11-13 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · sin cambios en la base de datos |
 | CC-021 | 2026-11-14 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · solo frontend |
+| CC-022 | 2026-11-19 | Equipo | Omar con Claude | Pendiente | En rama `feature/login-google` · sin cambios en la base de datos |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -367,3 +368,20 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Base de datos y API:** sin cambios.
 **Verificación:** compilación, lint y build del frontend sin errores; revisión visual del acceso y del pie en escritorio y a 400 px, sin desbordamiento horizontal.
 **Pendiente:** revisión de otro integrante y despliegue junto con CC-019 y CC-020.
+
+## CC-022 · Inicio de sesión con Google y equipo de desarrollo en Soporte
+
+**Rama:** `feature/login-google`
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Botón "Continuar con Google" en inicio de sesión y registro (Google Identity Services); solo aparece si el servidor tiene `GOOGLE_CLIENT_ID` | `componentes/BotonGoogle.tsx`, `App.tsx`, `AuthProvider.tsx` | Integrar una API externa de autenticación |
+| 2 | `POST /api/auth/google` verifica el ID token (firma RS256 con las llaves públicas de Google, audiencia, emisor y vencimiento), exige correo verificado por Google y entrega la sesión normal; crea la cuenta o la une a la del mismo correo | `google_login.py`, `auth.py` | Acceso con cuenta de Google |
+| 3 | `GET /api/auth/google/config` entrega el Client ID público para el frontend | `auth.py` | No hay que recompilar el frontend para activarlo |
+| 4 | Soporte muestra "Equipo de desarrollo" (Germán Díaz, Omar Jiménez, Rodrigo Parida) y el correo de contacto | `App.tsx`, `App.css` | Dar a conocer a los desarrolladores |
+
+**Base de datos:** sin cambios (la cuenta de Google usa una contraseña aleatoria que nadie conoce).
+**Límites:** una cuenta creada con Google no tiene contraseña conocida; para cambiarla o eliminar la cuenta desde Mi perfil primero debe usar "¿Olvidaste tu contraseña?".
+**Configuración:** variable `GOOGLE_CLIENT_ID` en la API; en Google Cloud, origen autorizado de JavaScript = URL del frontend.
+**Verificación:** 171 pruebas del backend (12 nuevas con tokens RS256 firmados de prueba: audiencia, emisor, vencimiento, firma ajena, sin correo, correo sin verificar, cuenta desactivada, unión con cuenta existente); build del frontend sin errores.
+**Pendiente:** crear el Client ID en Google Cloud, probar con una cuenta real y revisión de otro integrante.

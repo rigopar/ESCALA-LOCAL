@@ -58,3 +58,8 @@ export function verificarCorreo(token: string) {
 export function reenviarVerificacion(correo: string) {
   return peticion<{ detail: string }>('/api/auth/reenviar-verificacion', { metodo: 'POST', cuerpo: { correo } })
 }
+
+// 200 con el token · 401 token de Google inválido · 403 correo sin verificar o cuenta desactivada · 503 sin configurar
+export function iniciarSesionConGoogle(credencial: string) {
+  return peticion<RespuestaLogin>('/api/auth/google', { metodo: 'POST', cuerpo: { credencial } })
+}

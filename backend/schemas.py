@@ -79,6 +79,14 @@ class LoginEntrada(BaseModel):
     contrasena: str = Field(min_length=1, max_length=200, examples=["Jitomate2026"])
 
 
+class GoogleEntrada(BaseModel):
+    credencial: str = Field(min_length=20, max_length=5000, description="ID token que entrega Google")
+
+
+class GoogleConfig(BaseModel):
+    client_id: str | None = Field(description="Client ID público de Google; null si está apagado")
+
+
 class UsuarioPublico(BaseModel):
     """Datos del usuario que sí se pueden devolver (sin contraseña ni hash)."""
     model_config = ConfigDict(from_attributes=True)

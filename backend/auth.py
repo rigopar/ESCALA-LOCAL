@@ -13,9 +13,10 @@ from sqlalchemy.orm import Session
 
 from correo import enviar_correo, smtp_configurado
 from database import get_db
+import google_login
 from models import TokenRecuperacion, Usuario
 from schemas import (
-    Error, LoginEntrada, Mensaje, RecuperarEntrada, RegistroEntrada, RestablecerEntrada,
+    Error, GoogleConfig, GoogleEntrada, LoginEntrada, Mensaje, RecuperarEntrada, RegistroEntrada, RestablecerEntrada,
     TokenSalida, UsuarioPublico, VerificarEntrada,
 )
 from seguridad import (
@@ -183,6 +184,70 @@ def login(datos: LoginEntrada, db: Session = Depends(get_db)):
     if usuario.intentos_fallidos or usuario.bloqueado_hasta:
         usuario.intentos_fallidos = 0
         usuario.bloqueado_hasta = None
+        db.commit()
+
+    return TokenSalida(
+        access_token=crear_token(usuario),
+        expira_en=minutos_expiracion() * 60,
+        usuario=UsuarioPublico.model_validate(usuario),
+    )
+
+
+@router.get(
+    "/google/config",
+    response_model=GoogleConfig,
+    summary="Client ID de Google para el botón de acceso",
+)
+def google_config():
+    """El Client ID es público. Si no hay ninguno configurado, la app oculta el botón."""
+    ids = google_login.client_ids()
+    return GoogleConfig(client_id=ids[0] if ids else None)
+
+
+@router.post(
+    "/google",
+    response_model=TokenSalida,
+    summary="Iniciar sesión con Google",
+    responses={401: {"model": Error, "description": "Token de Google inválido"},
+               403: {"model": Error, "description": "Correo sin verificar en Google o cuenta desactivada"},
+               503: {"model": Error, "description": "Inicio con Google no configurado"}},
+)
+def login_google(datos: GoogleEntrada, db: Session = Depends(get_db)):
+    """Recibe el ID token de Google, lo verifica y entrega la sesión normal de Escala.
+
+    Si ya existe una cuenta con ese correo se une a ella (Google confirmó que el correo es de la
+    persona); si no, se crea una con una contraseña aleatoria que nadie conoce."""
+    try:
+        cuenta = google_login.verificar_credencial(datos.credencial)
+    except google_login.GoogleNoConfigurado as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error))
+    except google_login.CredencialInvalida as error:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(error))
+    if not cuenta.correo_verificado:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Google no ha verificado ese correo.")
+
+    usuario = _buscar_por_correo(db, cuenta.correo)
+    if usuario is None:
+        usuario = Usuario(
+            nombre=cuenta.nombre,
+            correo=cuenta.correo,
+            contrasena_hash=cifrar_contrasena(secrets.token_urlsafe(32)),
+            correo_verificado_en=datetime.now(timezone.utc),
+        )
+        db.add(usuario)
+        try:
+            db.commit()
+        except IntegrityError:   # dos accesos simultáneos con el mismo correo
+            db.rollback()
+            usuario = _buscar_por_correo(db, cuenta.correo)
+            if usuario is None:
+                raise HTTPException(status.HTTP_409_CONFLICT, CORREO_REPETIDO)
+        else:
+            db.refresh(usuario)
+    if not usuario.activo:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "La cuenta está desactivada.")
+    if not usuario.verificado:   # Google ya confirmó el correo
+        usuario.correo_verificado_en = datetime.now(timezone.utc)
         db.commit()
 
     return TokenSalida(

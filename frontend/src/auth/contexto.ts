@@ -10,6 +10,8 @@ export type ValorAuth = {
   usuario: Usuario | null
   // Lanzan ErrorApi; su .message se puede mostrar tal cual
   iniciarSesion: (correo: string, contrasena: string) => Promise<Usuario>
+  // Con el ID token que entrega Google; crea la cuenta si no existe o la une a la del mismo correo
+  iniciarSesionConGoogle: (credencial: string) => Promise<Usuario>
   // Crea la cuenta. Si su correo ya está verificado inicia sesión; si no, devuelve el usuario con verificado=false
   registrar: (datos: DatosRegistro) => Promise<Usuario>
   cerrarSesion: () => void
