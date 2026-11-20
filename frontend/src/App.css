@@ -778,7 +778,7 @@ label.button { cursor: pointer; }
 .check-conservar input { margin-top: 4px; }
 .check-conservar small { display: block; opacity: .75; }
 
-/* Fondo de las pantallas de acceso: foto del plantel desenfocada (public/fondo-instituto.jpg).
+/* Fondo de las pantallas de acceso: foto del plantel desenfocada (public/fondo-instituto.webp).
    Si el archivo no existe se ve el degradado verde de siempre. */
 .app-shell--auth { position: relative; isolation: isolate; overflow: hidden; }
 .app-shell--auth::before {
@@ -786,7 +786,7 @@ label.button { cursor: pointer; }
   position: fixed;
   inset: -24px;
   z-index: -2;
-  background: linear-gradient(180deg, rgba(10, 46, 32, .55), rgba(10, 46, 32, .35)), url('/fondo-instituto.jpg') center / cover no-repeat;
+  background: linear-gradient(180deg, rgba(10, 46, 32, .55), rgba(10, 46, 32, .35)), url('/fondo-instituto.webp') center / cover no-repeat;
   filter: blur(7px);
 }
 .app-shell--auth .institutional-header img { padding: 8px 14px; border-radius: 12px; background: rgba(255, 255, 255, .92); box-shadow: 0 6px 22px rgba(0, 0, 0, .18); }

@@ -400,7 +400,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Pendiente:** asignar el rol administrador (SQL) y revisión de otro integrante.
 
 ## CC-024 · Archivo del laboratorio, revocar acceso y fondo de la pantalla de acceso
-**Qué cambia:** al eliminar la cuenta la persona puede elegir "Dejar mis análisis al laboratorio": los análisis pasan a la cuenta interna "Archivo del laboratorio" (sin nombre ni correo, no puede iniciar sesión) y los administradores los ven y exportan a Excel en la pantalla "Archivo". En Solicitudes, los administradores pueden revocar el acceso a una cuenta aprobada y aprobar una rechazada. Las pantallas de acceso admiten una foto del plantel desenfocada (`frontend/public/fondo-instituto.jpg`).
+**Qué cambia:** al eliminar la cuenta la persona puede elegir "Dejar mis análisis al laboratorio": los análisis pasan a la cuenta interna "Archivo del laboratorio" (sin nombre ni correo, no puede iniciar sesión) y los administradores los ven y exportan a Excel en la pantalla "Archivo". En Solicitudes, los administradores pueden revocar el acceso a una cuenta aprobada y aprobar una rechazada. Las pantallas de acceso admiten una foto del plantel desenfocada (`frontend/public/fondo-instituto.webp`).
 **Base de datos:** sin cambios (la cuenta del archivo se crea sola la primera vez).
 **API:** `conservar_analisis` en `POST /api/perfil/eliminar`; `GET /api/admin/archivo` y `/api/admin/archivo/excel`.
 **Verificación:** 183 pruebas del backend (3 nuevas); build del frontend sin errores.
