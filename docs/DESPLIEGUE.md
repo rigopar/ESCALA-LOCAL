@@ -46,6 +46,8 @@ desde la carpeta del proyecto, y los cambios solo se aplican después de un nuev
 | `JWT_SECRETO` | Sí | Cadena aleatoria de al menos 32 caracteres, distinta a la de local: `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `FRONTEND_URL` | Sí | URL del frontend, sin diagonal al final. El enlace del correo de recuperación apunta aquí. |
 | `GOOGLE_CLIENT_ID` | No | Client ID de OAuth de Google (público). Si está vacío, el botón "Continuar con Google" no aparece. |
+| `ESCALA_REQUIERE_APROBACION` | No | `true` para que las cuentas nuevas esperen aprobación de un administrador (antes ejecutar `migracion_aprobacion_cuentas.sql`). |
+| `ADMIN_CORREOS` | No | Correos extra (separados por coma) que reciben el aviso de solicitudes nuevas. |
 | `ESCALA_CORS_ORIGINS` | Sí | La misma URL del frontend. Cualquier otro origen es rechazado. |
 | `SMTP_HOST`, `SMTP_PUERTO`, `SMTP_USUARIO`, `SMTP_CONTRASENA`, `SMTP_REMITENTE` | Para recuperar contraseña | Sin `SMTP_HOST` el correo no se envía: solo queda escrito en los registros del servidor. |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` | Para guardar análisis | Almacenamiento privado de fotos y máscaras. La clave `service_role` solo va en el backend, nunca en el frontend. El bucket por defecto es `escala-analisis` y debe ser privado. |

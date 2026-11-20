@@ -10,6 +10,7 @@ import {
 import { Avatar, CampoAcceso, InputContrasena, PageHeading, RequisitosContrasena } from './componentes/Comunes'
 import { BotonGoogle } from './componentes/BotonGoogle'
 import { Perfil } from './perfil/Perfil'
+import { Solicitudes } from './admin/Solicitudes'
 import logosTec from './assets/logos-tec.png'
 import './App.css'
 
@@ -45,6 +46,7 @@ type Vista =
   | 'nueva-contrasena'
   | 'editor'
   | 'perfil'
+  | 'solicitudes'
 
 type VistaAnalisis = {
   porcentaje: number
@@ -1802,6 +1804,9 @@ function App() {
             <button className={vista === 'historial' || vista === 'detalle' || vista === 'exportacion' ? 'active' : ''} onClick={() => irA('historial')}><span aria-hidden="true">▤</span>Historial</button>
             <button className={vista === 'estadisticas' ? 'active' : ''} onClick={() => irA('estadisticas')}><span aria-hidden="true">▥</span>Estadísticas</button>
             <button className={vista === 'tratamientos' ? 'active' : ''} onClick={abrirTratamientos}><span aria-hidden="true">≋</span>Tratamientos</button>
+            {usuario?.rol === 'administrador' && (
+              <button className={vista === 'solicitudes' ? 'active' : ''} onClick={() => irA('solicitudes')}><span aria-hidden="true">✓</span>Solicitudes</button>
+            )}
           </nav>
           <div className="sidebar-profile">
             <button className={`sidebar-profile__link${vista === 'perfil' ? ' active' : ''}`} onClick={() => irA('perfil')} title="Ver perfil">
@@ -2862,6 +2867,8 @@ function App() {
           <section className="record-list">{registrosFiltrados.map((registro) => <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} />)}</section>
         </>
       )}
+
+      {vista === 'solicitudes' && usuario?.rol === 'administrador' && <Solicitudes />}
 
       {vista === 'perfil' && (
         <Perfil

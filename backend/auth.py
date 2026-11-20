@@ -7,6 +7,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 from correo import enviar_correo, smtp_configurado
 from database import get_db
 import google_login
+from administracion import avisar_solicitud, requiere_aprobacion
 from models import TokenRecuperacion, Usuario
 from schemas import (
     Error, GoogleConfig, GoogleEntrada, LoginEntrada, Mensaje, RecuperarEntrada, RegistroEntrada, RestablecerEntrada,
@@ -30,6 +32,9 @@ MINUTOS_BLOQUEO = 15
 router = APIRouter(prefix="/api/auth", tags=["Autenticación"])
 
 CORREO_REPETIDO = "Ya existe una cuenta con ese correo."
+CUENTA_PENDIENTE = "Tu cuenta está pendiente de aprobación. Un administrador la revisará y te avisaremos por correo."
+CUENTA_RECHAZADA = "Tu solicitud de cuenta no fue aprobada. Si crees que es un error, escribe al equipo de soporte."
+SOLICITUD_ENVIADA = "Recibimos tu solicitud. Un administrador la revisará y te avisaremos por correo cuando puedas entrar."
 CREDENCIALES_INCORRECTAS = "Correo o contraseña incorrectos."
 CORREO_SIN_VERIFICAR = "Verifica tu correo para entrar. Revisa tu bandeja o solicita otro enlace."
 RESPUESTA_REENVIAR = "Si hay una cuenta pendiente de verificar con ese correo, te enviamos un nuevo enlace."
@@ -90,6 +95,13 @@ def _buscar_por_correo(db: Session, correo: str) -> Usuario | None:
     return db.scalar(select(Usuario).where(func.lower(Usuario.correo) == correo))
 
 
+def _exigir_aprobada(usuario: Usuario) -> None:
+    if usuario.estado == "pendiente":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, CUENTA_PENDIENTE)
+    if usuario.estado == "rechazada":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, CUENTA_RECHAZADA)
+
+
 def _bloqueado(minutos: int) -> HTTPException:
     return HTTPException(
         status.HTTP_429_TOO_MANY_REQUESTS,
@@ -116,6 +128,7 @@ def registro(datos: RegistroEntrada, tareas: BackgroundTasks, db: Session = Depe
         nombre=datos.nombre,
         correo=datos.correo,
         contrasena_hash=cifrar_contrasena(datos.contrasena),
+        estado="pendiente" if requiere_aprobacion() else "aprobada",
     )
     # Sin servidor de correo no hay forma de verificar: se confirma sola para no dejar a nadie fuera
     verificacion_activa = smtp_configurado()
@@ -128,6 +141,8 @@ def registro(datos: RegistroEntrada, tareas: BackgroundTasks, db: Session = Depe
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, CORREO_REPETIDO)
     db.refresh(usuario)
+    if usuario.estado == "pendiente":
+        avisar_solicitud(tareas, db, usuario)
     # Se envía después de responder: el registro no espera al servidor de correo
     if verificacion_activa:
         _enviar_verificacion(tareas, usuario)
@@ -180,6 +195,7 @@ def login(datos: LoginEntrada, db: Session = Depends(get_db)):
     # Se avisa solo después de acertar la contraseña, para no revelar qué correos existen
     if not usuario.verificado:
         raise HTTPException(status.HTTP_403_FORBIDDEN, CORREO_SIN_VERIFICAR)
+    _exigir_aprobada(usuario)
 
     if usuario.intentos_fallidos or usuario.bloqueado_hasta:
         usuario.intentos_fallidos = 0
@@ -212,7 +228,7 @@ def google_config():
                403: {"model": Error, "description": "Correo sin verificar en Google o cuenta desactivada"},
                503: {"model": Error, "description": "Inicio con Google no configurado"}},
 )
-def login_google(datos: GoogleEntrada, db: Session = Depends(get_db)):
+def login_google(datos: GoogleEntrada, tareas: BackgroundTasks, db: Session = Depends(get_db)):
     """Recibe el ID token de Google, lo verifica y entrega la sesión normal de Escala.
 
     Si ya existe una cuenta con ese correo se une a ella (Google confirmó que el correo es de la
@@ -227,12 +243,15 @@ def login_google(datos: GoogleEntrada, db: Session = Depends(get_db)):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Google no ha verificado ese correo.")
 
     usuario = _buscar_por_correo(db, cuenta.correo)
+    solicitud_nueva = False
     if usuario is None:
+        solicitud_nueva = requiere_aprobacion()
         usuario = Usuario(
             nombre=cuenta.nombre,
             correo=cuenta.correo,
             contrasena_hash=cifrar_contrasena(secrets.token_urlsafe(32)),
             correo_verificado_en=datetime.now(timezone.utc),
+            estado="pendiente" if solicitud_nueva else "aprobada",
         )
         db.add(usuario)
         try:
@@ -244,8 +263,13 @@ def login_google(datos: GoogleEntrada, db: Session = Depends(get_db)):
                 raise HTTPException(status.HTTP_409_CONFLICT, CORREO_REPETIDO)
         else:
             db.refresh(usuario)
+    if solicitud_nueva and usuario.estado == "pendiente":
+        # Primera vez con ese correo: queda como solicitud y un administrador decide
+        avisar_solicitud(tareas, db, usuario)
+        return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content={"detail": SOLICITUD_ENVIADA}, background=tareas)
     if not usuario.activo:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "La cuenta está desactivada.")
+    _exigir_aprobada(usuario)
     if not usuario.verificado:   # Google ya confirmó el correo
         usuario.correo_verificado_en = datetime.now(timezone.utc)
         db.commit()

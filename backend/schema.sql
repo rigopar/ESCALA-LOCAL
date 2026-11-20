@@ -23,6 +23,8 @@ ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bloqueado_hasta   TIMESTAMPTZ;
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS contrasena_actualizada TIMESTAMPTZ;
 -- Verificación de correo: NULL = aún no confirmó. Las cuentas anteriores se marcan con migracion_verificacion_correo.sql
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS correo_verificado_en TIMESTAMPTZ;
+-- Aprobación de cuentas por un administrador. Las cuentas existentes quedan 'aprobada' (ver migracion_aprobacion_cuentas.sql)
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS estado VARCHAR(12) NOT NULL DEFAULT 'aprobada';
 
 -- El correo es único sin distinguir mayúsculas
 CREATE UNIQUE INDEX IF NOT EXISTS ux_usuarios_correo_lower ON usuarios (lower(correo));

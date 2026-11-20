@@ -14,6 +14,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
+import administracion
 import auth
 import analisis
 import exportacion
@@ -26,6 +27,7 @@ from errores import manejar_validacion
 
 app = FastAPI(title="Escala API")
 app.include_router(auth.router)
+app.include_router(administracion.router)
 app.include_router(analisis.router)
 app.include_router(tratamientos.router)
 app.include_router(exportacion.router)

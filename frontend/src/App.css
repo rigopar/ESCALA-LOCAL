@@ -762,3 +762,10 @@ label.button { cursor: pointer; }
 .help-equipo ul { margin: 0; padding-left: 18px; color: #3d5a4f; font-size: 13px; line-height: 1.5; }
 .credits a { color: var(--green-700); font-weight: 600; text-decoration: underline; }
 .help-equipo .help-logos { width: 180px; max-width: 100%; height: auto; margin-top: 6px; }
+
+/* Solicitudes de cuenta (administrador) */
+.filtros-solicitudes { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.lista-solicitudes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.lista-solicitudes li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line, #e5e7eb); }
+.lista-solicitudes small { display: block; opacity: .7; }
+.acciones-solicitud { display: flex; gap: 8px; }

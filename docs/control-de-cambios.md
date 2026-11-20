@@ -27,6 +27,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-020 | 2026-11-13 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · sin cambios en la base de datos |
 | CC-021 | 2026-11-14 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · solo frontend |
 | CC-022 | 2026-11-19 | Equipo | Omar con Claude | Pendiente | En rama `feature/login-google` · sin cambios en la base de datos |
+| CC-023 | 2026-11-19 | Equipo | Omar con Claude | Pendiente | Aprobación de cuentas por un administrador · requiere migración SQL |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -388,3 +389,11 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Configuración:** variable `GOOGLE_CLIENT_ID` en la API; en Google Cloud, origen autorizado de JavaScript = URL del frontend.
 **Verificación:** 171 pruebas del backend (12 nuevas con tokens RS256 firmados de prueba: audiencia, emisor, vencimiento, firma ajena, sin correo, correo sin verificar, cuenta desactivada, unión con cuenta existente); build del frontend sin errores.
 **Pendiente:** crear el Client ID en Google Cloud, probar con una cuenta real y revisión de otro integrante.
+
+## CC-023 · Aprobación de cuentas por un administrador
+**Qué cambia:** con `ESCALA_REQUIERE_APROBACION=true`, quien se registra (correo o Google) queda como solicitud "pendiente" y no entra hasta que un administrador la apruebe en la pantalla "Solicitudes". Se avisa por correo a los administradores (si hay SMTP) y a la persona al decidir.
+**Base de datos:** columna `usuarios.estado` (pendiente/aprobada/rechazada, por defecto `aprobada`): ejecutar `backend/migracion_aprobacion_cuentas.sql` antes de desplegar. Las cuentas existentes quedan aprobadas.
+**API:** `GET /api/admin/solicitudes`, `POST /api/admin/usuarios/{id}/aprobar|rechazar` (solo administrador).
+**Configuración:** `ESCALA_REQUIERE_APROBACION`, opcional `ADMIN_CORREOS`, `FRONTEND_URL`. Con la bandera apagada todo se comporta como antes.
+**Verificación:** 180 pruebas del backend (6 nuevas); build del frontend sin errores.
+**Pendiente:** asignar el rol administrador (SQL) y revisión de otro integrante.

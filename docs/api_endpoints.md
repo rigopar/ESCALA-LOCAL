@@ -17,6 +17,9 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ✅ Listo | POST | `/api/auth/login` | JSON `LoginEntrada` | `200` `TokenSalida` | `401` credenciales incorrectas · `403` cuenta desactivada · `429` bloqueado por intentos · `422` | RF-02, RNF-12 |
 | ✅ Listo | GET | `/api/auth/google/config` | — | `200` `{client_id}` (null si está apagado) | — | Acceso con Google |
 | ✅ Listo | POST | `/api/auth/google` | JSON `{credencial}` (ID token de Google) | `200` `TokenSalida` | `401` token inválido · `403` correo sin verificar o cuenta desactivada · `503` sin configurar · `422` | Acceso con Google |
+| ✅ Listo | GET | `/api/admin/solicitudes?estado=` | — (administrador) | `200` lista de cuentas | `401` · `403` no es administrador · `422` | Solicitudes |
+| ✅ Listo | POST | `/api/admin/usuarios/{id}/aprobar` | — (administrador) | `200` cuenta | `401` · `403` · `404` | Solicitudes |
+| ✅ Listo | POST | `/api/admin/usuarios/{id}/rechazar` | — (administrador) | `200` cuenta | `401` · `403` · `404` · `409` administrador | Solicitudes |
 | ✅ Listo | GET | `/api/auth/yo` 🔒 | — | `200` `UsuarioPublico` | `401` sin token, token inválido, expirado o emitido antes de cambiar la contraseña | RF-02 |
 | ✅ Listo | POST | `/api/auth/recuperar` | JSON `{correo}` | `202` `{detail}` (misma respuesta exista o no la cuenta) | `422` correo inválido | RF-03 |
 | ✅ Listo | POST | `/api/auth/restablecer` | JSON `{token, contrasena}` | `200` `{detail}` | `400` enlace inválido, usado o vencido · `422` contraseña inválida | RF-03 |

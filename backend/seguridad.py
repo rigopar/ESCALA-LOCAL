@@ -131,6 +131,8 @@ def get_usuario_actual(
     usuario = db.get(Usuario, usuario_id)
     if usuario is None or not usuario.activo:
         raise _no_autorizado("La cuenta no existe o está desactivada.")
+    if usuario.estado != "aprobada":   # cuenta pendiente o rechazada: la sesión no sirve
+        raise _no_autorizado("Tu cuenta no está aprobada.")
     # Tras restablecer la contraseña, las sesiones abiertas antes quedan cerradas (RF-03)
     cambio = usuario.contrasena_actualizada
     if cambio is not None and cambio.tzinfo is None:   # SQLite no guarda la zona; siempre es UTC

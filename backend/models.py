@@ -21,6 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from database import Base
 
 ROLES = ("usuario", "administrador")                     # RNF-08
+ESTADOS_CUENTA = ("pendiente", "aprobada", "rechazada")  # aprobación de cuentas por un administrador
 FRUTOS = ("jitomate", "aguacate")                        # RF-09
 NIVELES = ("sano", "leve", "moderado", "severo")         # RF-12
 
@@ -33,6 +34,7 @@ class Usuario(Base):
     __tablename__ = "usuarios"
     __table_args__ = (
         CheckConstraint(f"rol IN ({_lista_sql(ROLES)})", name="ck_usuarios_rol"),
+        CheckConstraint(f"estado IN ({_lista_sql(ESTADOS_CUENTA)})", name="ck_usuarios_estado"),
     )
 
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
@@ -41,6 +43,8 @@ class Usuario(Base):
     contrasena_hash: Mapped[str] = mapped_column(String(255))   # bcrypt o Argon2 (RNF-06)
     rol: Mapped[str] = mapped_column(String(20), server_default="usuario")
     activo: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    # Las cuentas anteriores a la aprobación quedan "aprobada" por el valor por defecto de la columna
+    estado: Mapped[str] = mapped_column(String(12), server_default="aprobada")
     fecha_registro: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

@@ -98,6 +98,7 @@ class UsuarioPublico(BaseModel):
     activo: bool
     fecha_registro: datetime
     verificado: bool = Field(description="Si ya confirmó su correo con el enlace que se le envió")
+    estado: str = Field(default="aprobada", description="pendiente, aprobada o rechazada")
 
 
 class TokenSalida(BaseModel):
@@ -147,3 +148,15 @@ class CambioCorreoSalida(BaseModel):
 
 class FotoPerfil(BaseModel):
     url: str | None = Field(description="Enlace firmado temporal de la foto, o null si no tiene")
+
+
+class SolicitudSalida(BaseModel):
+    """Una cuenta que espera (o recibió) la decisión de un administrador."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    nombre: str
+    correo: str
+    estado: str
+    verificado: bool
+    fecha_registro: datetime

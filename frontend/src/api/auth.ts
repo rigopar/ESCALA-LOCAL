@@ -12,6 +12,8 @@ export type Usuario = {
   fecha_registro: string
   // Si ya confirmó su correo con el enlace que se le envió
   verificado: boolean
+  // pendiente | aprobada | rechazada (aprobación por administrador)
+  estado?: string
 }
 
 export type RespuestaLogin = {
