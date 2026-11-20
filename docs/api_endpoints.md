@@ -20,6 +20,8 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ✅ Listo | GET | `/api/admin/solicitudes?estado=` | — (administrador) | `200` lista de cuentas | `401` · `403` no es administrador · `422` | Solicitudes |
 | ✅ Listo | POST | `/api/admin/usuarios/{id}/aprobar` | — (administrador) | `200` cuenta | `401` · `403` · `404` | Solicitudes |
 | ✅ Listo | POST | `/api/admin/usuarios/{id}/rechazar` | — (administrador) | `200` cuenta | `401` · `403` · `404` · `409` administrador | Solicitudes |
+| ✅ Listo | GET | `/api/admin/archivo?pagina=&por_pagina=` | — (administrador) | `200` `{total, pagina, elementos}` | `401` · `403` | Archivo |
+| ✅ Listo | GET | `/api/admin/archivo/excel` | — (administrador) | `200` .xlsx | `401` · `403` | Archivo |
 | ✅ Listo | GET | `/api/auth/yo` 🔒 | — | `200` `UsuarioPublico` | `401` sin token, token inválido, expirado o emitido antes de cambiar la contraseña | RF-02 |
 | ✅ Listo | POST | `/api/auth/recuperar` | JSON `{correo}` | `202` `{detail}` (misma respuesta exista o no la cuenta) | `422` correo inválido | RF-03 |
 | ✅ Listo | POST | `/api/auth/restablecer` | JSON `{token, contrasena}` | `200` `{detail}` | `400` enlace inválido, usado o vencido · `422` contraseña inválida | RF-03 |

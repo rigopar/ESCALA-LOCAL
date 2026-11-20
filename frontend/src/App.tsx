@@ -11,6 +11,7 @@ import { Avatar, CampoAcceso, InputContrasena, PageHeading, RequisitosContrasena
 import { BotonGoogle } from './componentes/BotonGoogle'
 import { Perfil } from './perfil/Perfil'
 import { Solicitudes } from './admin/Solicitudes'
+import { Archivo } from './admin/Archivo'
 import logosTec from './assets/logos-tec.png'
 import './App.css'
 
@@ -47,6 +48,7 @@ type Vista =
   | 'editor'
   | 'perfil'
   | 'solicitudes'
+  | 'archivo'
 
 type VistaAnalisis = {
   porcentaje: number
@@ -1807,6 +1809,9 @@ function App() {
             {usuario?.rol === 'administrador' && (
               <button className={vista === 'solicitudes' ? 'active' : ''} onClick={() => irA('solicitudes')}><span aria-hidden="true">✓</span>Solicitudes</button>
             )}
+            {usuario?.rol === 'administrador' && (
+              <button className={vista === 'archivo' ? 'active' : ''} onClick={() => irA('archivo')}><span aria-hidden="true">▣</span>Archivo</button>
+            )}
           </nav>
           <div className="sidebar-profile">
             <button className={`sidebar-profile__link${vista === 'perfil' ? ' active' : ''}`} onClick={() => irA('perfil')} title="Ver perfil">
@@ -2869,6 +2874,7 @@ function App() {
       )}
 
       {vista === 'solicitudes' && usuario?.rol === 'administrador' && <Solicitudes />}
+      {vista === 'archivo' && usuario?.rol === 'administrador' && <Archivo />}
 
       {vista === 'perfil' && (
         <Perfil

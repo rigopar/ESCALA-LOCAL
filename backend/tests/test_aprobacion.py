@@ -110,3 +110,76 @@ def test_sin_la_bandera_todo_sigue_igual(api, monkeypatch):
     monkeypatch.delenv("ESCALA_REQUIERE_APROBACION")
     assert c.post("/api/auth/google", json={"credencial": _token()}).status_code == 200
     assert _estado(motor, "ana@ejemplo.com") == "aprobada"
+
+
+# --- Archivo del laboratorio ----------------------------------------------------
+
+def _crear_usuario_con_analisis(motor, correo="doc@ej.com", cantidad=2):
+    import datetime as dt
+    from models import Analisis
+    with Session(motor) as s:
+        u = Usuario(nombre="Doctor", correo=correo, contrasena_hash=cifrar_contrasena(CLAVE), activo=True,
+                    correo_verificado_en=dt.datetime.now())
+        s.add(u)
+        s.flush()
+        for i in range(cantidad):
+            s.add(Analisis(usuario_id=u.id, tipo_fruto="aguacate", porcentaje_danio=10 + i, nivel="leve", etiqueta=f"M{i}"))
+        s.commit()
+        return u.id
+
+
+def _eliminar(c, correo, conservar, monkeypatch):
+    import perfil
+    monkeypatch.setattr(perfil, "eliminar_objetos", lambda rutas: None)
+    monkeypatch.setattr(perfil, "verificar_configuracion", lambda: None)
+    t = c.post("/api/auth/login", json={"correo": correo, "contrasena": CLAVE}).json()["access_token"]
+    return c.post("/api/perfil/eliminar", json={"contrasena": CLAVE, "conservar_analisis": conservar},
+                  headers={"Authorization": f"Bearer {t}"})
+
+
+def _contar(motor, filtro=None):
+    from models import Analisis
+    with Session(motor) as s:
+        consulta = select(Analisis.id)
+        if filtro is not None:
+            consulta = consulta.where(filtro)
+        return len(s.scalars(consulta).all())
+
+
+def test_eliminar_cuenta_conservando_analisis_los_pasa_al_archivo(api, monkeypatch):
+    c, motor, _ = api
+    _crear_usuario_con_analisis(motor)
+    r = _eliminar(c, "doc@ej.com", True, monkeypatch)
+    assert r.status_code == 204, r.text
+    assert _estado(motor, "doc@ej.com") is None
+    assert _contar(motor) == 2
+    h = _login_admin(c)
+    archivo = c.get("/api/admin/archivo", headers=h).json()
+    assert archivo["total"] == 2
+    assert "usuario" not in str(archivo).lower() and "doc@ej.com" not in str(archivo)
+    # nadie puede iniciar sesión con la cuenta del archivo
+    r = c.post("/api/auth/login", json={"correo": administracion.CORREO_ARCHIVO, "contrasena": CLAVE})
+    assert r.status_code in (401, 403)
+    # y no aparece entre las solicitudes aprobadas
+    assert all(x["correo"] != administracion.CORREO_ARCHIVO for x in c.get("/api/admin/solicitudes?estado=aprobada", headers=h).json())
+
+
+def test_eliminar_cuenta_sin_conservar_borra_todo(api, monkeypatch):
+    c, motor, _ = api
+    _crear_usuario_con_analisis(motor)
+    assert _eliminar(c, "doc@ej.com", False, monkeypatch).status_code == 204
+    assert _contar(motor) == 0
+    assert c.get("/api/admin/archivo", headers=_login_admin(c)).json()["total"] == 0
+
+
+def test_excel_del_archivo_y_permisos(api, monkeypatch):
+    c, motor, _ = api
+    _crear_usuario_con_analisis(motor)
+    _eliminar(c, "doc@ej.com", True, monkeypatch)
+    h = _login_admin(c)
+    r = c.get("/api/admin/archivo/excel", headers=h)
+    assert r.status_code == 200 and r.content[:2] == b"PK"
+    assert c.get("/api/admin/archivo").status_code == 401
+    _crear_usuario_con_analisis(motor, "otro@ej.com", 0)
+    t = c.post("/api/auth/login", json={"correo": "otro@ej.com", "contrasena": CLAVE}).json()["access_token"]
+    assert c.get("/api/admin/archivo", headers={"Authorization": f"Bearer {t}"}).status_code == 403

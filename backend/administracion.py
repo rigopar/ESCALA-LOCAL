@@ -9,16 +9,21 @@ from __future__ import annotations
 import html as html_lib
 import logging
 import os
+import secrets
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from fastapi.responses import Response
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
 
 from correo import enviar_correo
 from database import get_db
-from models import Usuario
-from schemas import Error, SolicitudSalida
-from seguridad import requiere_administrador
+from exportacion import MIME_XLSX, ZONA, FilaExportacion, generar_libro
+from models import Analisis, Usuario
+from schemas import AnalisisArchivo, ArchivoSalida, Error, SolicitudSalida
+from seguridad import cifrar_contrasena, requiere_administrador
 
 log = logging.getLogger("escala.administracion")
 
@@ -100,7 +105,7 @@ def listar_solicitudes(
     if estado not in ESTADOS_LISTA:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "El estado debe ser pendiente, aprobada o rechazada.")
     return db.scalars(
-        select(Usuario).where(Usuario.estado == estado).order_by(Usuario.fecha_registro.desc(), Usuario.id.desc())
+        select(Usuario).where(Usuario.estado == estado, func.lower(Usuario.correo) != CORREO_ARCHIVO).order_by(Usuario.fecha_registro.desc(), Usuario.id.desc())
     ).all()
 
 
@@ -139,3 +144,105 @@ def aprobar(usuario_id: int, tareas: BackgroundTasks, _admin: Usuario = Depends(
 def rechazar(usuario_id: int, tareas: BackgroundTasks, _admin: Usuario = Depends(requiere_administrador),
              db: Session = Depends(get_db)):
     return _decidir(db, tareas, usuario_id, "rechazada")
+
+
+# --- Archivo del laboratorio ---------------------------------------------------
+# Cuando alguien elimina su cuenta puede dejar sus análisis para el laboratorio. Pasan a una cuenta
+# interna que no puede iniciar sesión y no guarda nombre ni correo de la persona.
+
+CORREO_ARCHIVO = "archivo@escala.interno"
+NOMBRE_ARCHIVO = "Archivo del laboratorio"
+
+
+def obtener_o_crear_archivo(db: Session) -> Usuario:
+    archivo = db.scalar(select(Usuario).where(func.lower(Usuario.correo) == CORREO_ARCHIVO))
+    if archivo is not None:
+        return archivo
+    archivo = Usuario(
+        nombre=NOMBRE_ARCHIVO,
+        correo=CORREO_ARCHIVO,
+        contrasena_hash=cifrar_contrasena(secrets.token_urlsafe(32)),
+        activo=False,
+        estado="aprobada",
+        correo_verificado_en=datetime.now(timezone.utc),
+    )
+    db.add(archivo)
+    try:
+        db.commit()
+    except IntegrityError:   # dos eliminaciones a la vez
+        db.rollback()
+        archivo = db.scalar(select(Usuario).where(func.lower(Usuario.correo) == CORREO_ARCHIVO))
+        if archivo is None:
+            raise
+    else:
+        db.refresh(archivo)
+    return archivo
+
+
+def _filtro_archivo(db: Session):
+    archivo = db.scalar(select(Usuario.id).where(func.lower(Usuario.correo) == CORREO_ARCHIVO))
+    return Analisis.usuario_id == (archivo if archivo is not None else -1)
+
+
+def _opciones():
+    return (selectinload(Analisis.detalle), selectinload(Analisis.tratamiento))
+
+
+@router.get(
+    "/archivo",
+    response_model=ArchivoSalida,
+    summary="Análisis conservados de cuentas eliminadas (administrador)",
+    responses={401: {"model": Error}, 403: {"model": Error}},
+)
+def listar_archivo(
+    pagina: int = Query(1, ge=1),
+    por_pagina: int = Query(50, ge=1, le=200),
+    _admin: Usuario = Depends(requiere_administrador),
+    db: Session = Depends(get_db),
+):
+    filtro = _filtro_archivo(db)
+    total = db.scalar(select(func.count()).select_from(Analisis).where(filtro)) or 0
+    registros = db.scalars(
+        select(Analisis).where(filtro).order_by(Analisis.fecha.desc(), Analisis.id.desc())
+        .offset((pagina - 1) * por_pagina).limit(por_pagina).options(*_opciones())
+    ).all()
+    return ArchivoSalida(total=total, pagina=pagina, elementos=[
+        AnalisisArchivo(
+            id=r.id, fecha=r.fecha, fruto=r.tipo_fruto, nivel=r.nivel,
+            grado=r.detalle.grado if r.detalle else None,
+            tipo_tejido=r.detalle.tipo_tejido if r.detalle else None,
+            porcentaje=float(r.porcentaje_danio),
+            tratamiento=r.tratamiento.nombre if r.tratamiento else None,
+            etiqueta=r.etiqueta,
+            temperatura_c=float(r.temperatura_c) if r.temperatura_c is not None else None,
+            dias_almacenamiento=r.dias_almacenamiento,
+        ) for r in registros
+    ])
+
+
+@router.get(
+    "/archivo/excel",
+    summary="Exportar el archivo del laboratorio a Excel (administrador)",
+    response_class=Response,
+    responses={200: {"content": {MIME_XLSX: {}}, "description": "Archivo .xlsx"}, 401: {"model": Error}, 403: {"model": Error}},
+)
+def exportar_archivo(_admin: Usuario = Depends(requiere_administrador), db: Session = Depends(get_db)):
+    registros = db.scalars(
+        select(Analisis).where(_filtro_archivo(db)).order_by(Analisis.fecha.desc(), Analisis.id.desc())
+        .limit(10_000).options(*_opciones())
+    ).all()
+    filas = [
+        FilaExportacion(
+            id=str(r.id), etiqueta=r.etiqueta, fruto=r.tipo_fruto,
+            tipo_tejido=r.detalle.tipo_tejido if r.detalle else None,
+            tratamiento=r.tratamiento.nombre if r.tratamiento else None,
+            comentario_tratamiento=r.comentario_tratamiento, resultados=r.resultados,
+            temperatura_c=float(r.temperatura_c) if r.temperatura_c is not None else None,
+            dias_almacenamiento=r.dias_almacenamiento, porcentaje=float(r.porcentaje_danio),
+            grado=r.detalle.grado if r.detalle else None,
+            fecha_ms=int(r.fecha.astimezone(timezone.utc).timestamp() * 1000),
+        ) for r in registros
+    ]
+    nombre = f"escala_archivo_{datetime.now(ZONA):%Y-%m-%d}.xlsx"
+    return Response(content=generar_libro(filas), media_type=MIME_XLSX,
+                    headers={"Content-Disposition": f'attachment; filename="{nombre}"'})

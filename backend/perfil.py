@@ -17,6 +17,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from administracion import obtener_o_crear_archivo
 from analisis import _rutas_objetos
 from auth import CORREO_REPETIDO, MAX_INTENTOS, MINUTOS_BLOQUEO, _bloqueado, _buscar_por_correo, _enviar_verificacion
 from correo import enviar_correo, smtp_configurado
@@ -192,15 +193,22 @@ async def eliminar_cuenta(
     registros = db.scalars(
         select(Analisis).where(Analisis.usuario_id == usuario.id).options(selectinload(Analisis.vistas))
     ).all()
-    rutas = [ruta for registro in registros for ruta in _rutas_objetos(registro)]
+    conservar = datos.conservar_analisis and bool(registros)
+    rutas = [] if conservar else [ruta for registro in registros for ruta in _rutas_objetos(registro)]
     if rutas:   # si Storage no responde se avisa antes de borrar, para no dejar fotos sin dueño
         await run_in_threadpool(verificar_configuracion)
 
-    for registro in registros:
-        db.delete(registro)
+    if conservar:
+        # Los análisis (y sus fotos) pasan al Archivo del laboratorio: ya no llevan el nombre ni el correo
+        archivo = obtener_o_crear_archivo(db)
+        db.execute(update(Analisis).where(Analisis.usuario_id == usuario.id).values(usuario_id=archivo.id))
+    else:
+        for registro in registros:
+            db.delete(registro)
     db.execute(delete(TokenRecuperacion).where(TokenRecuperacion.usuario_id == usuario.id))
     usuario_id = usuario.id
-    db.delete(usuario)
+    db.expire_all()
+    db.delete(db.get(Usuario, usuario_id))
     db.commit()
 
     try:

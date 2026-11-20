@@ -28,6 +28,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-021 | 2026-11-14 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · solo frontend |
 | CC-022 | 2026-11-19 | Equipo | Omar con Claude | Pendiente | En rama `feature/login-google` · sin cambios en la base de datos |
 | CC-023 | 2026-11-19 | Equipo | Omar con Claude | Pendiente | Aprobación de cuentas por un administrador · requiere migración SQL |
+| CC-024 | 2026-11-20 | Equipo | Omar con Claude | Pendiente | Archivo del laboratorio, revocar acceso y fondo de acceso · sin cambios en la base de datos |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -397,3 +398,10 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Configuración:** `ESCALA_REQUIERE_APROBACION`, opcional `ADMIN_CORREOS`, `FRONTEND_URL`. Con la bandera apagada todo se comporta como antes.
 **Verificación:** 180 pruebas del backend (6 nuevas); build del frontend sin errores.
 **Pendiente:** asignar el rol administrador (SQL) y revisión de otro integrante.
+
+## CC-024 · Archivo del laboratorio, revocar acceso y fondo de la pantalla de acceso
+**Qué cambia:** al eliminar la cuenta la persona puede elegir "Dejar mis análisis al laboratorio": los análisis pasan a la cuenta interna "Archivo del laboratorio" (sin nombre ni correo, no puede iniciar sesión) y los administradores los ven y exportan a Excel en la pantalla "Archivo". En Solicitudes, los administradores pueden revocar el acceso a una cuenta aprobada y aprobar una rechazada. Las pantallas de acceso admiten una foto del plantel desenfocada (`frontend/public/fondo-instituto.jpg`).
+**Base de datos:** sin cambios (la cuenta del archivo se crea sola la primera vez).
+**API:** `conservar_analisis` en `POST /api/perfil/eliminar`; `GET /api/admin/archivo` y `/api/admin/archivo/excel`.
+**Verificación:** 183 pruebas del backend (3 nuevas); build del frontend sin errores.
+**Pendiente:** aviso de privacidad actualizado; foto del plantel; decidir con la docente quién ve el archivo y si se mezcla con historiales (por ahora no).

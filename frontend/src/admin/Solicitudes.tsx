@@ -5,7 +5,7 @@ import { useAuth } from '../auth/contexto'
 import { PageHeading } from '../componentes/Comunes'
 
 type Estado = 'pendiente' | 'aprobada' | 'rechazada'
-type Solicitud = { id: number, nombre: string, correo: string, estado: Estado, verificado: boolean, fecha_registro: string }
+type Solicitud = { id: number, nombre: string, correo: string, estado: Estado, rol?: string, verificado: boolean, fecha_registro: string }
 
 const FILTROS: { valor: Estado, texto: string }[] = [
   { valor: 'pendiente', texto: 'Pendientes' },
@@ -73,6 +73,10 @@ export function Solicitudes() {
                   )}
                   {s.estado === 'pendiente' && (
                     <button className="button button--secondary" disabled={ocupado === s.id} onClick={() => void decidir(s.id, 'rechazar')}>Rechazar</button>
+                  )}
+                  {s.estado === 'aprobada' && s.rol !== 'administrador' && (
+                    <button className="button button--secondary" disabled={ocupado === s.id}
+                      onClick={() => { if (window.confirm(`¿Quitar el acceso a ${s.nombre}? Sus análisis no se borran.`)) void decidir(s.id, 'rechazar') }}>Revocar acceso</button>
                   )}
                 </span>
               </li>

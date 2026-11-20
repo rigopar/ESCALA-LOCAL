@@ -138,6 +138,10 @@ class CambioContrasenaEntrada(BaseModel):
 
 class EliminarCuentaEntrada(BaseModel):
     contrasena: ContrasenaActual
+    conservar_analisis: bool = Field(
+        default=False,
+        description="Si es true, los análisis pasan al Archivo del laboratorio (sin nombre ni correo) en vez de borrarse",
+    )
 
 
 class CambioCorreoSalida(BaseModel):
@@ -158,5 +162,26 @@ class SolicitudSalida(BaseModel):
     nombre: str
     correo: str
     estado: str
+    rol: str = "usuario"
     verificado: bool
     fecha_registro: datetime
+
+
+class AnalisisArchivo(BaseModel):
+    id: int
+    fecha: datetime
+    fruto: str
+    nivel: str
+    grado: int | None = None
+    tipo_tejido: str | None = None
+    porcentaje: float
+    tratamiento: str | None = None
+    etiqueta: str | None = None
+    temperatura_c: float | None = None
+    dias_almacenamiento: int | None = None
+
+
+class ArchivoSalida(BaseModel):
+    total: int
+    pagina: int
+    elementos: list[AnalisisArchivo]
