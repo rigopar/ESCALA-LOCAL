@@ -2,6 +2,7 @@
 recuperación de contraseña (RF-01, RF-02, RF-03)."""
 import hashlib
 import html as html_lib
+import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -13,18 +14,23 @@ from sqlalchemy.orm import Session
 
 from correo import enviar_correo, smtp_configurado
 from database import get_db
-from models import TokenRecuperacion, Usuario
+from models import TokenRecuperacion, Usuario, VerificacionCelular
 from schemas import (
-    Error, LoginEntrada, Mensaje, RecuperarEntrada, RegistroEntrada, RestablecerEntrada,
-    TokenSalida, UsuarioPublico, VerificarEntrada,
+    CodigoTelegramEntrada, Error, LoginEntrada, Mensaje, RecuperarCelularEntrada,
+    RecuperarEntrada, RegistroEntrada, RestablecerCelularEntrada, RestablecerEntrada,
+    RestablecerTelegramEntrada, TokenSalida, UsuarioPublico, VerificarEntrada,
 )
 from seguridad import (
     HASH_FICTICIO, cifrar_contrasena, crear_token, crear_token_verificacion, get_usuario_actual,
     HORAS_VERIFICACION, leer_token_verificacion, minutos_expiracion, verificar_contrasena,
 )
+import verificaciones_celular as otp
+import verificaciones_telegram as otp_telegram
+import telegram_bot
 
 MAX_INTENTOS = 5           # intentos fallidos consecutivos antes del bloqueo (RNF-12)
 MINUTOS_BLOQUEO = 15
+log = logging.getLogger("escala.auth")
 
 router = APIRouter(prefix="/api/auth", tags=["Autenticación"])
 
@@ -192,6 +198,90 @@ def login(datos: LoginEntrada, db: Session = Depends(get_db)):
     )
 
 
+RESPUESTA_CODIGO_TELEGRAM = (
+    "Si la cuenta está activa, verificada y tiene Telegram verificado, recibirás un código."
+)
+CODIGO_TELEGRAM_INVALIDO = "El código no es válido, venció o fue usado."
+
+
+def _solicitar_codigo_telegram(db: Session, correo: str, proposito: str) -> None:
+    try:
+        otp_telegram.validar_configuracion()
+    except (otp_telegram.TelegramOTPConfigurationError, telegram_bot.TelegramConfigurationError) as error:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "La autenticación por Telegram no está configurada en el servidor.",
+        ) from error
+
+    usuario = _buscar_por_correo(db, correo)
+    if (
+        usuario is None
+        or not usuario.activo
+        or not usuario.verificado
+        or not usuario.telegram_chat_id
+        or usuario.telegram_verificado_en is None
+    ):
+        return
+    try:
+        otp_telegram.iniciar(db, usuario, proposito)
+    except HTTPException as error:
+        if error.status_code != status.HTTP_429_TOO_MANY_REQUESTS:
+            raise
+    except telegram_bot.TelegramAPIError:
+        log.error("Telegram no pudo enviar un código de autenticación.")
+
+
+@router.post(
+    "/login-telegram/codigo",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=Mensaje,
+    summary="Solicitar un código para iniciar sesión por Telegram",
+    responses={422: {"model": Error}, 503: {"model": Error}},
+)
+def solicitar_codigo_login_telegram(datos: RecuperarEntrada, db: Session = Depends(get_db)):
+    _solicitar_codigo_telegram(db, datos.correo, otp_telegram.PROPOSITO_LOGIN)
+    return Mensaje(detail=RESPUESTA_CODIGO_TELEGRAM)
+
+
+@router.post(
+    "/login-telegram",
+    response_model=TokenSalida,
+    summary="Iniciar sesión con un código de Telegram",
+    responses={401: {"model": Error}, 422: {"model": Error}, 503: {"model": Error}},
+)
+def login_telegram(datos: CodigoTelegramEntrada, db: Session = Depends(get_db)):
+    usuario = _buscar_por_correo(db, datos.correo)
+    if (
+        usuario is None
+        or not usuario.activo
+        or not usuario.verificado
+        or not usuario.telegram_chat_id
+        or usuario.telegram_verificado_en is None
+    ):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, CODIGO_TELEGRAM_INVALIDO)
+
+    verificacion = otp_telegram.buscar_vigente(db, usuario.id, otp_telegram.PROPOSITO_LOGIN)
+    if verificacion is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, CODIGO_TELEGRAM_INVALIDO)
+    try:
+        correcto = otp_telegram.comprobar(verificacion, datos.codigo)
+    except RuntimeError as error:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "La autenticación por Telegram no está configurada en el servidor.",
+        ) from error
+    if not correcto:
+        db.commit()
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, CODIGO_TELEGRAM_INVALIDO)
+
+    db.commit()
+    return TokenSalida(
+        access_token=crear_token(usuario),
+        expira_en=minutos_expiracion() * 60,
+        usuario=UsuarioPublico.model_validate(usuario),
+    )
+
+
 @router.get(
     "/yo",
     response_model=UsuarioPublico,
@@ -244,6 +334,7 @@ RESPUESTA_RECUPERAR = (
     "Si existe una cuenta con ese correo, recibirás un enlace para restablecer tu contraseña."
 )
 ENLACE_INVALIDO = "El enlace no es válido o ya expiró. Solicita uno nuevo."
+CODIGO_CELULAR_INVALIDO = "El código no es válido o expiró. Solicita uno nuevo."
 
 
 def minutos_recuperacion() -> int:
@@ -346,6 +437,176 @@ def restablecer(datos: RestablecerEntrada, db: Session = Depends(get_db)):
         usuario.correo_verificado_en = ahora
     usuario.intentos_fallidos = 0
     usuario.bloqueado_hasta = None
+    db.execute(
+        update(TokenRecuperacion)
+        .where(TokenRecuperacion.usuario_id == usuario.id, TokenRecuperacion.usado_en.is_(None))
+        .values(usado_en=ahora)
+    )
+    db.execute(
+        update(VerificacionCelular)
+        .where(
+            VerificacionCelular.usuario_id == usuario.id,
+            VerificacionCelular.proposito == otp.PROPOSITO_RECUPERACION,
+            VerificacionCelular.usado_en.is_(None),
+        )
+        .values(usado_en=ahora)
+    )
+    otp_telegram.invalidar_pendientes(db, usuario.id)
+    db.commit()
+    return Mensaje(detail="Tu contraseña se actualizó. Ya puedes iniciar sesión.")
+
+
+@router.post(
+    "/recuperar-telegram/codigo",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=Mensaje,
+    summary="Solicitar un código para recuperar contraseña por Telegram",
+    responses={422: {"model": Error}, 503: {"model": Error}},
+)
+def solicitar_codigo_recuperacion_telegram(datos: RecuperarEntrada, db: Session = Depends(get_db)):
+    _solicitar_codigo_telegram(db, datos.correo, otp_telegram.PROPOSITO_RECUPERAR)
+    return Mensaje(detail=RESPUESTA_CODIGO_TELEGRAM)
+
+
+@router.post(
+    "/restablecer-telegram",
+    response_model=Mensaje,
+    summary="Cambiar contraseña con un código de Telegram",
+    responses={400: {"model": Error}, 422: {"model": Error}, 503: {"model": Error}},
+)
+def restablecer_telegram(datos: RestablecerTelegramEntrada, db: Session = Depends(get_db)):
+    usuario = _buscar_por_correo(db, datos.correo)
+    if (
+        usuario is None
+        or not usuario.activo
+        or not usuario.verificado
+        or not usuario.telegram_chat_id
+        or usuario.telegram_verificado_en is None
+    ):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, CODIGO_TELEGRAM_INVALIDO)
+
+    verificacion = otp_telegram.buscar_vigente(db, usuario.id, otp_telegram.PROPOSITO_RECUPERAR)
+    if verificacion is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, CODIGO_TELEGRAM_INVALIDO)
+    try:
+        correcto = otp_telegram.comprobar(verificacion, datos.codigo)
+    except RuntimeError as error:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "La recuperación por Telegram no está configurada en el servidor.",
+        ) from error
+    if not correcto:
+        db.commit()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, CODIGO_TELEGRAM_INVALIDO)
+
+    ahora = datetime.now(timezone.utc)
+    usuario.contrasena_hash = cifrar_contrasena(datos.contrasena)
+    usuario.contrasena_actualizada = ahora
+    usuario.intentos_fallidos = 0
+    usuario.bloqueado_hasta = None
+    db.execute(
+        update(TokenRecuperacion)
+        .where(TokenRecuperacion.usuario_id == usuario.id, TokenRecuperacion.usado_en.is_(None))
+        .values(usado_en=ahora)
+    )
+    db.execute(
+        update(VerificacionCelular)
+        .where(
+            VerificacionCelular.usuario_id == usuario.id,
+            VerificacionCelular.usado_en.is_(None),
+        )
+        .values(usado_en=ahora)
+    )
+    otp_telegram.invalidar_pendientes(db, usuario.id)
+    db.commit()
+    return Mensaje(detail="Tu contraseña se actualizó. Ya puedes iniciar sesión.")
+
+
+RESPUESTA_RECUPERAR_CELULAR = (
+    "Si existe una cuenta con ese celular verificado, recibirás un código de recuperación."
+)
+
+
+@router.post(
+    "/recuperar-celular",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=Mensaje,
+    summary="Enviar un código para recuperar la cuenta por celular",
+    responses={422: {"model": Error}, 503: {"model": Error}},
+)
+def recuperar_celular(datos: RecuperarCelularEntrada, db: Session = Depends(get_db)):
+    """Envía un OTP por Telegram a cuentas con celular verificado, sin revelar si existen."""
+    try:
+        otp.validar_configuracion(datos.canal)
+    except (otp.CodigoConfigurationError, telegram_bot.TelegramConfigurationError) as error:
+        raise otp.error_telegram(error) from error
+
+    usuario = db.scalar(
+        select(Usuario).where(
+            Usuario.celular == datos.celular,
+            Usuario.celular_verificado_en.is_not(None),
+        )
+    )
+    if usuario is None or not usuario.activo or not usuario.telegram_chat_id:
+        return Mensaje(detail=RESPUESTA_RECUPERAR_CELULAR)
+
+    try:
+        otp.iniciar(
+            db, usuario, datos.celular, datos.canal, otp.PROPOSITO_RECUPERACION
+        )
+    except HTTPException as error:
+        if error.status_code != status.HTTP_429_TOO_MANY_REQUESTS:
+            raise
+    except telegram_bot.TelegramAPIError:
+        log.error("Telegram no pudo iniciar una recuperación de contraseña.")
+    return Mensaje(detail=RESPUESTA_RECUPERAR_CELULAR)
+
+
+@router.post(
+    "/restablecer-celular",
+    response_model=Mensaje,
+    summary="Restablecer contraseña con un código enviado al celular",
+    responses={400: {"model": Error}, 422: {"model": Error}, 502: {"model": Error}},
+)
+def restablecer_celular(datos: RestablecerCelularEntrada, db: Session = Depends(get_db)):
+    verificacion = otp.buscar_vigente(
+        db, datos.celular, otp.PROPOSITO_RECUPERACION
+    )
+    if verificacion is None or not otp.codigo_vigente(verificacion):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, CODIGO_CELULAR_INVALIDO)
+
+    usuario = db.get(Usuario, verificacion.usuario_id)
+    if (
+        usuario is None
+        or not usuario.activo
+        or usuario.celular != datos.celular
+        or not usuario.celular_verificado
+    ):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, CODIGO_CELULAR_INVALIDO)
+
+    try:
+        codigo_correcto = otp.comprobar(verificacion, datos.codigo)
+    except otp.CodigoConfigurationError as error:
+        raise otp.error_telegram(error) from error
+    if not codigo_correcto:
+        db.commit()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, CODIGO_CELULAR_INVALIDO)
+
+    ahora = datetime.now(timezone.utc)
+    usuario.contrasena_hash = cifrar_contrasena(datos.contrasena)
+    usuario.contrasena_actualizada = ahora
+    usuario.intentos_fallidos = 0
+    usuario.bloqueado_hasta = None
+    verificacion.usado_en = ahora
+    db.execute(
+        update(VerificacionCelular)
+        .where(
+            VerificacionCelular.usuario_id == usuario.id,
+            VerificacionCelular.proposito == otp.PROPOSITO_RECUPERACION,
+            VerificacionCelular.usado_en.is_(None),
+        )
+        .values(usado_en=ahora)
+    )
     db.execute(
         update(TokenRecuperacion)
         .where(TokenRecuperacion.usuario_id == usuario.id, TokenRecuperacion.usado_en.is_(None))

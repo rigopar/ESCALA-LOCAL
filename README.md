@@ -45,8 +45,21 @@ del esquema está en [backend/storage_analysis.sql](backend/storage_analysis.sql
 no altera las tablas existentes `usuarios`, `analisis` ni `tokens_recuperacion`.
 Para una base ya existente, ejecuta también
 [backend/migracion_tratamientos_metadatos.sql](backend/migracion_tratamientos_metadatos.sql)
-en el SQL Editor de Supabase. Las instalaciones nuevas incluyen las tablas y
-columnas en [backend/schema.sql](backend/schema.sql). Cada análisis nuevo requiere
+en el SQL Editor de Supabase. El campo y las rutas de celular se conservan solo
+por compatibilidad con datos existentes; ejecuta
+[backend/migracion_celular.sql](backend/migracion_celular.sql) antes de desplegar
+la API en una base que aún no tenga esas columnas. Para habilitar la verificación
+de cuenta y los códigos de acceso de Telegram, configura
+`TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` y `TELEGRAM_WEBHOOK_URL` solo en
+el backend; vincula primero el bot desde el perfil. El webhook requiere una URL HTTPS
+pública. Desde el perfil puedes verificar Telegram; luego se puede usar un código
+enviado al bot para iniciar sesión o restablecer la contraseña. La confirmación del
+correo electrónico sigue siendo independiente.
+En una base existente ejecuta
+[backend/migracion_telegram.sql](backend/migracion_telegram.sql). Consulta
+[docs/DESPLIEGUE.md](docs/DESPLIEGUE.md) para registrar el webhook. Las instalaciones
+nuevas incluyen las tablas y columnas en [backend/schema.sql](backend/schema.sql).
+Cada análisis nuevo requiere
 un tratamiento, la temperatura de la foto en °C y los días de almacenamiento;
 las opciones de tratamiento son compartidas y se administran desde la interfaz.
 La medición física solo está disponible cuando se proporciona una referencia

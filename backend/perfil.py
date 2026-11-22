@@ -5,7 +5,9 @@ Los intentos fallidos cuentan para el mismo bloqueo temporal del inicio de sesi�
 así que una sesión abierta no sirve para adivinar la contraseña.
 """
 import html as html_lib
+import hashlib
 import logging
+import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import PurePath
 
@@ -21,13 +23,20 @@ from analisis import _rutas_objetos
 from auth import CORREO_REPETIDO, MAX_INTENTOS, MINUTOS_BLOQUEO, _bloqueado, _buscar_por_correo, _enviar_verificacion
 from correo import enviar_correo, smtp_configurado
 from database import get_db
-from models import Analisis, TokenRecuperacion, Usuario
+from models import Analisis, TokenRecuperacion, Usuario, VerificacionCelular, VerificacionTelegram
 from schemas import (
-    CambioContrasenaEntrada, CambioCorreoEntrada, CambioCorreoSalida, EliminarCuentaEntrada, Error,
-    FotoPerfil, PerfilEntrada, TokenSalida, UsuarioPublico,
+    CambioContrasenaEntrada, CambioCorreoEntrada, CambioCorreoSalida, CanalCelularEntrada,
+    CodigoCelularSalida, ConfirmarVerificacionCelularEntrada, EliminarCuentaEntrada,
+    EnviarVerificacionCelularEntrada, Error, FotoPerfil,
+    PerfilEntrada, TokenSalida, UsuarioPublico,
+    ConfirmarVerificacionTelegramEntrada, CodigoTelegramSalida,
+    TelegramEstadoSalida, TelegramVinculoSalida,
 )
 from seguridad import cifrar_contrasena, crear_token, get_usuario_actual, minutos_expiracion, verificar_contrasena
 from storage import crear_urls_firmadas, eliminar_objetos, subir_objeto, verificar_configuracion
+import verificaciones_celular as otp
+import verificaciones_telegram as otp_telegram
+import telegram_bot
 
 log = logging.getLogger("escala.perfil")
 
@@ -104,6 +113,235 @@ def actualizar_perfil(
 ):
     usuario.nombre = datos.nombre
     db.commit()
+    db.refresh(usuario)
+    return usuario
+
+
+@router.get("/telegram", response_model=TelegramEstadoSalida, summary="Consultar la vinculación de Telegram")
+def estado_telegram(usuario: Usuario = Depends(get_usuario_actual)):
+    return TelegramEstadoSalida(
+        vinculado=usuario.telegram_chat_id is not None,
+        verificado=usuario.telegram_verificado_en is not None,
+    )
+
+
+@router.post(
+    "/telegram/vinculo",
+    response_model=TelegramVinculoSalida,
+    summary="Crear un enlace de un solo uso para vincular Telegram",
+    responses={401: {"model": Error}, 502: {"model": Error}, 503: {"model": Error}},
+)
+def crear_vinculo_telegram(usuario: Usuario = Depends(get_usuario_actual), db: Session = Depends(get_db)):
+    try:
+        nombre_bot = telegram_bot.obtener_nombre_bot()
+    except telegram_bot.TelegramConfigurationError as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
+    except telegram_bot.TelegramAPIError as error:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            "Telegram no pudo preparar el enlace. Inténtalo de nuevo.",
+        ) from error
+
+    token = secrets.token_urlsafe(32)
+    usuario.telegram_link_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+    usuario.telegram_link_expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+    db.commit()
+    return TelegramVinculoSalida(
+        detail="Abre el bot y pulsa Iniciar antes de que venza el enlace.",
+        url=f"https://t.me/{nombre_bot}?start={token}",
+        expira_en=600,
+    )
+
+
+@router.post(
+    "/telegram/verificaciones",
+    response_model=CodigoTelegramSalida,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Enviar un código para verificar la cuenta de Telegram",
+    responses={401: {"model": Error}, 409: {"model": Error}, 429: {"model": Error},
+               502: {"model": Error}, 503: {"model": Error}},
+)
+def enviar_verificacion_telegram(
+    usuario: Usuario = Depends(get_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    if usuario.telegram_verificado_en is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Tu cuenta de Telegram ya está verificada.")
+    try:
+        verificacion = otp_telegram.iniciar(db, usuario, otp_telegram.PROPOSITO_VERIFICAR)
+    except (otp_telegram.TelegramOTPConfigurationError, telegram_bot.TelegramConfigurationError) as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "La verificación por Telegram no está configurada.") from error
+    except telegram_bot.TelegramAPIError as error:
+        log.error("Telegram no pudo enviar un código para verificar la cuenta.")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Telegram no pudo enviar el código. Inténtalo de nuevo.") from error
+    return CodigoTelegramSalida(
+        detail="Enviamos un código a tu Telegram vinculado. Vence en 10 minutos.",
+        challenge_id=verificacion.id,
+    )
+
+
+@router.post(
+    "/telegram/verificaciones/confirmar",
+    response_model=TelegramEstadoSalida,
+    summary="Confirmar el código y verificar Telegram",
+    responses={400: {"model": Error}, 401: {"model": Error}, 409: {"model": Error}},
+)
+def confirmar_verificacion_telegram(
+    datos: ConfirmarVerificacionTelegramEntrada,
+    usuario: Usuario = Depends(get_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    verificacion = db.scalar(
+        select(VerificacionTelegram)
+        .where(
+            VerificacionTelegram.id == datos.challenge_id,
+            VerificacionTelegram.usuario_id == usuario.id,
+            VerificacionTelegram.proposito == otp_telegram.PROPOSITO_VERIFICAR,
+            VerificacionTelegram.usado_en.is_(None),
+        )
+        .with_for_update()
+    )
+    if verificacion is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "El código no es válido, venció o fue usado.")
+    try:
+        correcto = otp_telegram.comprobar(verificacion, datos.codigo)
+    except otp_telegram.TelegramOTPConfigurationError as error:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "La verificación por Telegram no está configurada.",
+        ) from error
+    if not correcto:
+        db.commit()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "El código no es válido, venció o fue usado.")
+    if not usuario.telegram_chat_id:
+        db.commit()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Vincula primero tu cuenta de Telegram.")
+    usuario.telegram_verificado_en = datetime.now(timezone.utc)
+    db.commit()
+    return TelegramEstadoSalida(vinculado=True, verificado=True)
+
+
+@router.post("/celular/verificaciones", response_model=CodigoCelularSalida, status_code=status.HTTP_202_ACCEPTED,
+             summary="Enviar un código para verificar o cambiar el celular",
+             responses={400: {"model": Error}, 401: {"model": Error}, 409: {"model": Error},
+                        422: {"model": Error}, 429: {"model": Error}, 502: {"model": Error},
+                        503: {"model": Error}})
+def enviar_verificacion_celular(
+    datos: EnviarVerificacionCelularEntrada,
+    usuario: Usuario = Depends(get_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    if (
+        usuario.celular
+        and usuario.celular_verificado
+        and otp.normalizar_numero(usuario.celular) == datos.celular
+    ):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ese número ya está verificado.")
+    ocupado = db.scalar(
+        select(Usuario.id).where(
+            Usuario.id != usuario.id,
+            Usuario.celular == datos.celular,
+            Usuario.celular_verificado_en.is_not(None),
+        )
+    )
+    if ocupado is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ese número ya está asociado a otra cuenta.")
+    try:
+        verificacion = otp.iniciar(
+            db, usuario, datos.celular, datos.canal, otp.PROPOSITO_PERFIL
+        )
+    except (otp.CodigoConfigurationError, telegram_bot.TelegramConfigurationError, telegram_bot.TelegramAPIError) as error:
+        raise otp.error_telegram(error) from error
+    return CodigoCelularSalida(
+        detail="Enviamos un código de 6 dígitos a tu Telegram vinculado. Vence en 10 minutos.",
+        challenge_id=verificacion.id,
+    )
+
+
+@router.post("/celular/verificaciones/actual", response_model=CodigoCelularSalida,
+             status_code=status.HTTP_202_ACCEPTED,
+             summary="Enviar un código al celular de la cuenta actual",
+             responses={400: {"model": Error}, 401: {"model": Error}, 422: {"model": Error},
+                        429: {"model": Error}, 502: {"model": Error}, 503: {"model": Error}})
+def enviar_verificacion_celular_actual(
+    datos: CanalCelularEntrada,
+    usuario: Usuario = Depends(get_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    if not usuario.celular:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Primero agrega un celular a tu cuenta."
+        )
+    celular = otp.normalizar_numero(usuario.celular)
+    if celular is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "El celular guardado no está en formato internacional. Actualízalo primero.",
+        )
+    try:
+        verificacion = otp.iniciar(
+            db, usuario, celular, datos.canal, otp.PROPOSITO_PERFIL
+        )
+    except (otp.CodigoConfigurationError, telegram_bot.TelegramConfigurationError, telegram_bot.TelegramAPIError) as error:
+        raise otp.error_telegram(error) from error
+    return CodigoCelularSalida(
+        detail="Enviamos un código de 6 dígitos a tu Telegram vinculado. Vence en 10 minutos.",
+        challenge_id=verificacion.id,
+    )
+
+
+@router.post("/celular/verificaciones/confirmar", response_model=UsuarioPublico,
+             summary="Confirmar el código y guardar el celular",
+             responses={400: {"model": Error}, 401: {"model": Error}, 409: {"model": Error},
+                        422: {"model": Error}, 502: {"model": Error}, 503: {"model": Error}})
+def confirmar_verificacion_celular(
+    datos: ConfirmarVerificacionCelularEntrada,
+    usuario: Usuario = Depends(get_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    verificacion = db.scalar(
+        select(VerificacionCelular)
+        .where(
+            VerificacionCelular.id == datos.challenge_id,
+            VerificacionCelular.usuario_id == usuario.id,
+            VerificacionCelular.proposito == otp.PROPOSITO_PERFIL,
+            VerificacionCelular.usado_en.is_(None),
+        )
+        .with_for_update()
+    )
+    if verificacion is None or not otp.codigo_vigente(verificacion):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "El código no es válido o expiró.")
+    try:
+        codigo_correcto = otp.comprobar(verificacion, datos.codigo)
+    except otp.CodigoConfigurationError as error:
+        raise otp.error_telegram(error) from error
+    if not codigo_correcto:
+        db.commit()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "El código no es válido o expiró.")
+
+    ahora = datetime.now(timezone.utc)
+    celular_actual = otp.normalizar_numero(usuario.celular) if usuario.celular else None
+    usuario.celular = verificacion.celular
+    if celular_actual != verificacion.celular:
+        usuario.celular_verificado_en = None
+    verificacion.usado_en = ahora
+    db.execute(
+        update(VerificacionCelular)
+        .where(
+            VerificacionCelular.usuario_id == usuario.id,
+            VerificacionCelular.proposito == otp.PROPOSITO_PERFIL,
+            VerificacionCelular.usado_en.is_(None),
+            VerificacionCelular.id != verificacion.id,
+        )
+        .values(usado_en=ahora)
+    )
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Ese número ya está asociado a otra cuenta."
+        ) from error
     db.refresh(usuario)
     return usuario
 

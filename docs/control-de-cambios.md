@@ -26,6 +26,19 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-019 | 2026-11-13 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · SQL ya ejecutado en Supabase (2026-11-13) |
 | CC-020 | 2026-11-13 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · sin cambios en la base de datos |
 | CC-021 | 2026-11-14 | Equipo (vía Germán) | Germán con Claude | Pendiente | En rama `feature/etiqueta-resultados-tratamientos` · solo frontend |
+| CC-022 | 2026-11-09 | Equipo (vía Rodrigo) | Rodrigo con Claude | #19 | Desplegado |
+| CC-023 | 2026-11-10 | Equipo (vía Rodrigo) | Rodrigo con Claude y Copilot | Pendiente | Modo YOLO-seg ONNX con respaldo a OpenCV |
+| CC-024 | 2026-11-12 | Equipo (vía Germán) | Germán con Claude | — (directo a `main`) | En `main` · pendiente de revisión y despliegue |
+| CC-025 | 2026-11-13 | Equipo (vía Germán) | Germán con Claude | Pendiente | Etiqueta, comentarios y resultados obtenidos |
+| CC-026 | 2026-11-13 | Equipo (vía Germán) | Germán con Claude | Pendiente | Perfil, paginación y menú de cuenta |
+| CC-027 | 2026-11-13 | Equipo (vía Germán) | Germán con Claude | Pendiente | Logos del Tec y créditos institucionales |
+| CC-028 | 2026-11-19 | Equipo (vía Rodrigo) | Rodrigo con Copilot | Pendiente | Créditos finales y soporte |
+| CC-029 | 2026-11-18 | Equipo (vía Rodrigo) | Rodrigo con Copilot | Pendiente | Compartir análisis por WhatsApp · API y frontend |
+| CC-030 | 2026-10-14 | Equipo | Germán con Copilot | — | Base de datos y conexión con Supabase |
+| CC-031 | 2026-10-18 | Equipo | Germán con Copilot | — | Autenticación con registro y login |
+| CC-032 | 2026-10-19 | Equipo | Germán con Copilot | — | Recuperación y correo de bienvenida |
+| CC-033 | 2026-10-25 | Equipo | Rodrigo con Copilot | — | Persistencia privada de análisis e imágenes |
+| CC-034 | 2026-10-29 | Equipo | Rodrigo con Copilot y Claude | — | Herramientas de dataset y entrenamiento YOLO |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -367,3 +380,218 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Base de datos y API:** sin cambios.
 **Verificación:** compilación, lint y build del frontend sin errores; revisión visual del acceso y del pie en escritorio y a 400 px, sin desbordamiento horizontal.
 **Pendiente:** revisión de otro integrante y despliegue junto con CC-019 y CC-020.
+
+## CC-022 · Catálogo compartido de tratamientos y metadatos de conservación
+
+**Rama:** `feature/tratamientos`
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Se agrega un catálogo compartido de tratamientos para todos los usuarios | Backend (`tratamientos.py`, modelo `Tratamiento`) y base de datos | Registrar con qué tratamiento se conserva cada muestra |
+| 2 | Cada análisis puede guardar tratamiento, temperatura del fruto en °C y días de almacenamiento | Nuevo análisis y editor (`analisis.py`, `App.tsx`) | Ampliar los datos necesarios para comparar resultados |
+| 3 | Se agregan endpoints para listar, crear, editar y eliminar tratamientos | `GET/POST/PATCH/DELETE /api/tratamientos` | Administrar el catálogo desde la interfaz |
+| 4 | Un tratamiento usado no se puede eliminar; al editarlo, el nombre nuevo aparece en todos sus análisis | Backend (`tratamientos.py`) | Evitar borrar datos históricos o romper registros anteriores |
+| 5 | Los nombres se validan como únicos sin distinguir mayúsculas; se protege el límite de 100 caracteres | Backend y frontend | Evitar tratamientos duplicados |
+| 6 | Las opciones de tratamiento se muestran en el formulario de captura y el editor | `App.tsx` y `App.css` | Permitir registrar y corregir los datos de conservación |
+
+**Base de datos:** tabla `tratamientos`, relación `analisis.tratamiento_id`, columnas `temperatura_c` y `dias_almacenamiento`; scripts `schema.sql` y `migracion_tratamientos_metadatos.sql`.
+**Compatibilidad:** los análisis anteriores conservan valores nulos y siguen siendo consultables.
+**Pendiente:** revisión de otro integrante y despliegue.
+
+## CC-023 · Modelos YOLO-seg ONNX de aguacate y jitomate
+
+**Rama:** `feature/yolo-onnx`
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Se agrega un analizador YOLO-seg ejecutado con ONNX Runtime | Backend (`yolo_onnx.py`, `main.py`) | Hacer disponible la segmentación sin exigir el entorno pesado de Ultralytics/PyTorch |
+| 2 | Se incluyen modelos de prueba para aguacate y jitomate | `backend/models/aguacate.onnx`, `backend/models/jitomate.onnx` | Usar un modelo específico según el fruto seleccionado |
+| 3 | Se agrega modo `auto`: selecciona el modelo del fruto y mantiene OpenCV como respaldo | Backend (`main.py`) | Comparar y recuperar el análisis si YOLO no produce una máscara válida |
+| 4 | Las máscaras del fruto y del daño se recortan y corrigen para evitar huecos o daños fuera del contorno | Segmentación YOLO-seg | Calcular el porcentaje únicamente dentro del fruto |
+| 5 | Si YOLO no detecta daño, OpenCV puede aportar una segunda opinión en modo automático | Backend (`main.py`) | Evitar que una lesión visible quede en 0 % |
+| 6 | La ruta `/api/salud` informa el analizador activo y si el modelo está listo | Backend | Diagnosticar qué motor está ejecutando el análisis |
+
+**Dependencia:** ONNX Runtime y dependencias opcionales para generar los modelos.
+**Compatibilidad:** OpenCV sigue disponible y puede seguir configurándose como analizador.
+**Límite:** los modelos incluidos son de prueba y requieren validación con fotografías reales antes de usarse como criterio científico.
+**Pendiente:** evaluación del modelo con el conjunto completo de fotos y despliegue.
+
+## CC-024 · Excel con resumen, gráficas y exportación segura
+
+**Rama:** integración en `main`
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Se sustituye la exportación `.xls` armada en el navegador por un `.xlsx` generado en el backend | `backend/exportacion.py`, `main.py`, `XlsxWriter` | Admitir hojas, formato de tabla y gráficas |
+| 2 | Se agrega la hoja "Análisis" con filas filtradas, filtros, título fijo y formato propio para fechas y porcentajes | Exportación | Permitir analizar los datos directamente en Excel |
+| 3 | Se agrega la hoja "Resumen" con n, promedio, desviación estándar muestral, mínimo y máximo por tratamiento y por grado | Exportación | Resumir el comportamiento del daño en los distintos tratamientos |
+| 4 | Se generan gráficas de columnas con barras de ± una desviación estándar | Exportación | Visualizar la variación por tratamiento y grado |
+| 5 | Los grados se separan por fruto y los análisis sin tratamiento aparecen como "Sin tratamiento" | Exportación | Evitar mezclar escalas distintas de jitomate y aguacate |
+| 6 | Se protege el Excel contra fórmulas: los textos que empiezan con `=` se guardan como texto | `backend/exportacion.py` | Evitar que datos exportados se interpreten como fórmulas |
+
+**Verificación:** pruebas específicas de hojas, resúmenes, gráficas y exportación segura.
+**Pendiente:** revisión de otro integrante y despliegue.
+
+## CC-025 · Etiqueta, comentarios, resultados obtenidos y conservación del análisis
+
+**Rama:** `feature/etiqueta-resultados-tratamientos`
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Se agrega la etiqueta obligatoria de la muestra, con máximo de 60 caracteres | Nuevo análisis, editor y base de datos | Sustituir el ID interno como identificador visible |
+| 2 | Se agrega el campo de comentarios del tratamiento, con máximo de 1000 caracteres | Nuevo análisis y editor | Registrar cantidades, porciones y tiempos |
+| 3 | "Temperatura de la foto" pasa a "Temperatura del fruto" | Formularios y detalle | Usar el término correcto |
+| 4 | Navegar a Tratamientos conserva el análisis en curso y permite volver a la última pantalla sin perder fotos ni datos | `App.tsx` | Evitar que administrar tratamientos vaciara el análisis |
+| 5 | El historial, detalle, guardado, eliminación y Excel usan la etiqueta en lugar del ID interno | Frontend y exportación | Mejor identificación de las muestras |
+| 6 | Los buscadores del historial y estadísticas pasan a buscar por etiqueta | Frontend | Localizar una muestra con su nombre |
+| 7 | Se agrega "Uso de tratamientos" en Estadísticas | Frontend | Mostrar qué tratamientos se han usado |
+| 8 | Se permite editar o eliminar tratamientos; un tratamiento usado no se puede eliminar | Backend (`tratamientos.py`) | Corregir nombres sin romper el historial |
+| 9 | Se agrega "Resultados obtenidos", editable hasta 5000 caracteres con fecha de actualización | Detalle e `PATCH /api/analisis/{id}/resultados` | Registrar observaciones posteriores al tratamiento |
+| 10 | Comentarios y resultados obtenidos pasan al Excel | Exportación | Conservar toda la información de la muestra |
+| 11 | Los campos numéricos usan el mismo estilo visual que los demás campos | `App.css` | Mantener coherencia visual |
+
+**Base de datos:** columnas `etiqueta`, `comentario_tratamiento`, `resultados` y `resultados_actualizado_en`, más índice aditivo.
+**Compatibilidad:** si el cliente no envía comentarios o etiqueta al editar, se conservan los valores existentes.
+**Pendiente:** revisión de otro integrante, despliegue y prueba con fotos reales.
+
+## CC-026 · Perfil de usuario, menú de cuenta y paginación
+
+**Rama:** `feature/etiqueta-resultados-tratamientos`
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | La paginación del historial pasa a flechas anterior/siguiente con "Página X de Y" | Historial | Facilitar el cambio de página y mejorar el diseño móvil |
+| 2 | Se agrega la pantalla "Mi perfil" | `perfil/Perfil.tsx`, `backend/perfil.py` | Centralizar nombre, correo, contraseña, foto y eliminación de cuenta |
+| 3 | La foto de perfil permite subir, cambiar y quitar una imagen JPG, PNG o WEBP | Perfil, Storage y avatar | Personalizar la cuenta |
+| 4 | La foto se recorta a 320 × 320 px y se muestra en el avatar del menú y la barra lateral | `perfil/Perfil.tsx`, `Comunes.tsx` | Mantener una identidad visual consistente |
+| 5 | El correo puede cambiarse con contraseña actual y requiere verificar el correo nuevo | Backend de perfil y autenticación | Comprobar que el nuevo correo pertenece al usuario |
+| 6 | Cambiar la contraseña genera un token nuevo y cierra las demás sesiones | Backend de perfil y seguridad | Proteger la cuenta después de un cambio sensible |
+| 7 | La eliminación de cuenta pide contraseña y confirmar "ELIMINAR"; elimina análisis y fotos privadas | Backend de perfil y Storage | Permitir cerrar permanentemente la cuenta |
+| 8 | El menú del avatar pasa a "Ver perfil" y "Cerrar sesión", con nombre y correo arriba | Barra superior | Simplificar las opciones de cuenta |
+| 9 | "Ayuda" pasa a "Soporte" | Barra superior | Usar un término más claro |
+| 10 | En móvil se elimina el menú separado y se conserva la navegación inferior | Frontend y CSS | Evitar opciones duplicadas |
+
+**Validaciones:** nombre obligatorio; correo único y confirmado; contraseñas según las reglas de registro; foto mínima de 64 × 64 y máxima de 5 MB.
+**Seguridad:** los cambios sensibles usan contraseña actual y mantienen el bloqueo por intentos.
+**Base de datos:** sin cambios de esquema.
+**Pendiente:** revisión de otro integrante y prueba de subida contra Storage real.
+
+## CC-027 · Logos del Tec y créditos institucionales
+
+**Rama:** `feature/etiqueta-resultados-tratamientos`
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Los logos TecNM / Instituto Tecnológico de Tepic aparecen arriba a la izquierda en las pantallas de acceso | `institutional-header` y `App.css` | Incluir la identidad institucional |
+| 2 | Las pantallas internas mantienen los logos en la barra superior | `topbar-institutional` y `logos-tec.png` | Ser visibles sin competir con el contenido |
+| 3 | Se agregan créditos del equipo en el pie de las pantallas internas | `institutional-footer` | Reconocer a Germán Díaz, Omar Jiménez y Rodrigo Parida |
+| 4 | En celular, los elementos del pie se apilan centrados sobre la navegación inferior | `App.css` | Evitar que los elementos se superpongan |
+
+**Base de datos y API:** sin cambios.
+**Verificación:** revisión visual en escritorio y a 400 px sin desbordamiento horizontal.
+
+## CC-028 · Créditos finales y correo de soporte
+
+**Rama:** pendiente de creación
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Los créditos pasan a mostrar a Edwin Castellanos además de Germán Díaz, Omar Jiménez y Rodrigo Parida | `App.tsx` (`AUTORES`) | Incluir al integrante que participa en el proyecto |
+| 2 | Se agrega el correo `escala.itt.soporte@gmail.com` como contacto de soporte | Barra superior y pie de las pantallas | Dar una dirección visible y directa para reportar problemas |
+| 3 | Los logos TecNM / Instituto Tecnológico de Tepic siguen en la barra superior existente; los créditos, el correo y el texto institucional permanecen en el pie | `App.tsx`, `App.css` | Mantener una sola barra superior y una distribución clara de la identidad institucional |
+
+**Base de datos y API:** sin cambios.
+**Verificación:** compilación del frontend sin errores.
+**Pendiente:** revisión visual final y despliegue.
+
+## CC-029 · Tarjeta JPG de un análisis para compartir por WhatsApp
+
+**Rama:** pendiente de creación
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Se agrega un botón de WhatsApp al análisis recién guardado, al detalle y a cada tarjeta del historial | Frontend (`App.tsx`, `RecordCard`) | Permitir compartir una muestra desde los principales puntos de consulta |
+| 2 | La tarjeta se genera a 900 × 1200 px (proporción 3:4) y solo al pulsar el botón | Backend (`GET /api/analisis/{id}/compartir`) y frontend | Mantener el procesamiento bajo demanda y producir una imagen apta para compartir |
+| 3 | La tarjeta muestra las vistas del análisis con el contorno y el daño resaltados, además de los datos relevantes de la muestra | Generación de imagen en `backend/analisis.py` | Presentar visualmente el resultado sin mostrar las fotos originales |
+| 4 | La composición usa colores, bordes redondeados y tipografía similares a las interfaces de Escala; el texto usa Segoe UI, Inter o Arial según esté disponible | Generación de imagen en `backend/analisis.py` | Dar una apariencia consistente con la aplicación |
+| 5 | El endpoint exige inicio de sesión y verifica que el análisis pertenezca al usuario; devuelve `404` si no existe o pertenece a otra cuenta | `backend/analisis.py` | Evitar compartir análisis ajenos |
+| 6 | En navegadores compatibles, se abre el menú para compartir el archivo JPG; si no está disponible, descarga la imagen y abre WhatsApp con un texto para adjuntarla manualmente | Frontend (`App.tsx`, `navigator.share`) | Funciona con el compartir iniciado por el usuario sin requerir WhatsApp Business API |
+| 7 | La ruta queda documentada junto a los demás endpoints | `docs/api_endpoints.md` | Mantener visible cómo opera la funcionalidad |
+
+**Base de datos:** sin cambios. Las imágenes siguen consultándose desde el almacenamiento privado.
+**Dependencia:** se usa Pillow para el renderizado de texto e imágenes de la tarjeta.
+**Verificación:** 141 pruebas del backend pasan; compilación del frontend sin errores; prueba específica de generación JPG con dimensión 900 × 1200 px.
+**Límite:** WhatsApp no recibe la imagen automáticamente en navegadores sin menú de compartir; el usuario debe adjuntar el JPG descargado desde WhatsApp.
+**Pendiente:** prueba de compartir en celular real y despliegue.
+
+## CC-030 · Base de datos, modelos y conexión con Supabase
+
+**Rama:** `feature/base-datos`
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Se crea la conexión PostgreSQL/Supabase desde el backend | `backend/database.py`, `backend/.env.example` | Sustituir una aplicación local sin persistencia por una base compartida |
+| 2 | Se definen los modelos de usuarios, análisis y recuperación de contraseña | `backend/models.py` | Representar las entidades principales |
+| 3 | Se agrega el esquema SQL inicial y sus restricciones | `backend/schema.sql` | Crear las tablas de forma segura y repetible |
+| 4 | Se amplía `/api/salud` para informar el estado de la base de datos | `backend/main.py` | Diagnosticar si la API y la persistencia están disponibles |
+| 5 | Se agrega el diagrama entidad-relación del proyecto | `docs/diagrama_er.mmd`, `docs/diagrama_er.png` | Documentar usuarios, análisis y enlaces temporales |
+
+**Seguridad:** las tablas usan claves foráneas y las reglas internas están duplicadas en modelos y SQL.
+
+## CC-031 · Registro, inicio de sesión y sesiones con JWT
+
+**Rama:** `feature/autenticacion`
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Se crea el registro de cuentas con nombre, correo y contraseña | `backend/auth.py`, `backend/schemas.py` | Dar acceso individual a la aplicación |
+| 2 | Las contraseñas se almacenan con bcrypt o Argon2, nunca en texto claro | `backend/seguridad.py` | Proteger las credenciales |
+| 3 | Se agrega el inicio de sesión con JWT y consulta del usuario actual | `/api/auth/login`, `/api/auth/yo` | Mantener una sesión autenticada |
+| 4 | Se bloquea el acceso tras varios intentos fallidos y se registran los bloqueos | Backend de autenticación | Limitar intentos automatizados |
+| 5 | El frontend guarda y renueva la sesión y muestra las pantallas de acceso | `frontend/src/auth/`, `frontend/src/api/auth.ts` | Conectar la interfaz con la API |
+
+**Base de datos:** campos de activo, rol, intentos fallidos y bloqueo temporal.
+
+## CC-032 · Recuperación de contraseña y correo de bienvenida
+
+**Rama:** integración de autenticación
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Se agregan enlaces de recuperación por correo y datos temporales de un solo uso | `backend/auth.py`, `backend/correo.py`, `backend/models.py` | Permitir recuperar una cuenta sin exponer su contraseña |
+| 2 | El restablecimiento usa una contraseña nueva y invalida enlaces usados o vencidos | Backend de autenticación | Evitar reutilizar un enlace |
+| 3 | El cambio de contraseña invalida tokens emitidos antes de la actualización | `backend/seguridad.py` | Cerrar sesiones antiguas |
+| 4 | Se envía un correo de bienvenida al registrar una cuenta | `backend/auth.py`, `backend/correo.py` | Confirmar la creación de la cuenta |
+| 5 | Las pantallas del navegador reciben y usan los enlaces de restablecimiento | `frontend/src/App.tsx` y autenticación | Completar el flujo desde el correo |
+
+**Configuración:** requiere variables SMTP en el backend.
+
+## CC-033 · Persistencia de análisis y almacenamiento privado de imágenes
+
+**Rama:** almacenamiento de análisis
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Se conectan los resultados de análisis con la cuenta del usuario | `backend/analisis.py`, `backend/models.py` | Consultar solo los análisis propios |
+| 2 | Se guardan imágenes originales, resaltadas y máscaras en Supabase Storage | `backend/storage.py`, `backend/storage_analysis.sql` | Separar imágenes privadas de la base de datos |
+| 3 | Se agrega la consulta paginada del historial y el detalle de cada análisis | `GET /api/analisis` y `GET /api/analisis/{id}` | Permitir revisar resultados anteriores |
+| 4 | El frontend permite guardar, editar y eliminar análisis | `frontend/src/App.tsx` | Completar el flujo desde la captura hasta el historial |
+| 5 | Los enlaces de descarga son temporales y firmados | Backend y Storage | Evitar exponer URLs permanentes de imágenes privadas |
+| 6 | Se integra el despliegue en Vercel y se documenta el entorno de producción | `docs/DESPLIEGUE.md`, scripts y configuración | Hacer disponible la API y el frontend como demo |
+
+**Base de datos:** esquema aditivo para vistas, máscaras y escalas de las imágenes.
+
+## CC-034 · Dataset, entrenamiento y herramientas auxiliares YOLO-seg
+
+**Rama:** integración YOLO-seg
+
+| # | Cambio | Dónde | Motivo |
+|---|---|---|---|
+| 1 | Se crea la estructura del dataset con clases fruto y daño | `backend/datasets/fruit_damage/` | Preparar imágenes y etiquetas YOLO-seg |
+| 2 | Se agrega el script de entrenamiento con Ultralytics | `backend/train_yolo_seg.py` | Entrenar la segmentación del fruto y sus lesiones |
+| 3 | Se documenta la preparación, el entrenamiento y la activación del modelo | `backend/YOLO_SEGMENTATION.md` | Reproducir el proceso |
+| 4 | Se agrega preparación de datos en Google Colab | `ia/entrenar_yolo_colab.ipynb`, `ia/preparar_dataset.py` | Facilitar el entrenamiento desde la nube |
+| 5 | Se agregan evaluación de máscaras, métricas, empaquetado y reducción de fotos | `ia/evaluar_modelo.py`, `ia/empaquetar_colab.py`, `ia/reducir_fotos.py` | Medir el modelo y distribuir conjuntos de imágenes |
+| 6 | Se valida que las imágenes y etiquetas de entrenamiento tengan formato y clases correctas | Pruebas y scripts de IA | Detectar dataset incompleto antes del entrenamiento |
+
+**Límite:** las métricas agronómicas todavía requieren validación con personas y fotografías reales.

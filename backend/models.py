@@ -13,7 +13,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     Boolean, CheckConstraint, DateTime, ForeignKey, Identity, Index,
-    Integer, JSON, Numeric, SmallInteger, String, Text, UniqueConstraint, func,
+    Integer, JSON, Numeric, SmallInteger, String, Text, UniqueConstraint, func, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -38,6 +38,11 @@ class Usuario(Base):
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
     nombre: Mapped[str] = mapped_column(String(100))
     correo: Mapped[str] = mapped_column(String(254))
+    celular: Mapped[str | None] = mapped_column(String(30))
+    telegram_chat_id: Mapped[str | None] = mapped_column(String(64))
+    telegram_link_hash: Mapped[str | None] = mapped_column(String(64))
+    telegram_link_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    telegram_verificado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     contrasena_hash: Mapped[str] = mapped_column(String(255))   # bcrypt o Argon2 (RNF-06)
     rol: Mapped[str] = mapped_column(String(20), server_default="usuario")
     activo: Mapped[bool] = mapped_column(Boolean, server_default="true")
@@ -51,10 +56,15 @@ class Usuario(Base):
     contrasena_actualizada: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Se llena cuando la persona confirma que el correo es suyo (enlace del correo de verificación)
     correo_verificado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    celular_verificado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     @property
     def verificado(self) -> bool:
         return self.correo_verificado_en is not None
+
+    @property
+    def celular_verificado(self) -> bool:
+        return self.celular_verificado_en is not None
 
     analisis: Mapped[list["Analisis"]] = relationship(
         back_populates="usuario", cascade="all, delete-orphan", passive_deletes=True
@@ -63,6 +73,20 @@ class Usuario(Base):
 
 # El correo es único sin distinguir mayúsculas: "Ana@x.com" y "ana@x.com" son el mismo.
 Index("ux_usuarios_correo_lower", func.lower(Usuario.correo), unique=True)
+Index(
+    "ux_usuarios_celular_verificado",
+    Usuario.celular,
+    unique=True,
+    postgresql_where=text("celular_verificado_en IS NOT NULL"),
+    sqlite_where=text("celular_verificado_en IS NOT NULL"),
+)
+Index(
+    "ux_usuarios_telegram_chat_id",
+    Usuario.telegram_chat_id,
+    unique=True,
+    postgresql_where=text("telegram_chat_id IS NOT NULL"),
+    sqlite_where=text("telegram_chat_id IS NOT NULL"),
+)
 
 
 class Tratamiento(Base):
@@ -233,3 +257,48 @@ class TokenRecuperacion(Base):
     fecha_creacion: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class VerificacionCelular(Base):
+    """Reto OTP de un solo uso enviado por Telegram."""
+    __tablename__ = "verificaciones_celular"
+
+    id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(
+        ForeignKey("usuarios.id", ondelete="CASCADE"), index=True
+    )
+    twilio_sid: Mapped[str | None] = mapped_column(String(34), index=True, nullable=True)
+    codigo_hash: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    intentos: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    celular: Mapped[str] = mapped_column(String(16))
+    canal: Mapped[str] = mapped_column(String(10))
+    proposito: Mapped[str] = mapped_column(String(30))
+    fecha_creacion: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    usado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class VerificacionTelegram(Base):
+    """Código OTP de un solo uso para verificar Telegram, iniciar sesión o recuperar acceso."""
+    __tablename__ = "verificaciones_telegram"
+
+    id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(
+        ForeignKey("usuarios.id", ondelete="CASCADE"), index=True
+    )
+    codigo_hash: Mapped[str] = mapped_column(String(96))
+    intentos: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    proposito: Mapped[str] = mapped_column(String(40))
+    fecha_creacion: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    usado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+Index(
+    "ix_verificaciones_telegram_usuario_proposito_fecha",
+    VerificacionTelegram.usuario_id,
+    VerificacionTelegram.proposito,
+    VerificacionTelegram.fecha_creacion,
+)
