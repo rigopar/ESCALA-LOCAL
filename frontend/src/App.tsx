@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent } from 'react'
-import { reenviarVerificacion, restablecerContrasena, solicitarRecuperacion, verificarCorreo } from './api/auth'
+import {
+  iniciarSesionTelegram, reenviarVerificacion, restablecerContrasena,
+  restablecerContrasenaTelegram, solicitarCodigoLoginTelegram,
+  solicitarCodigoRecuperacionTelegram, solicitarRecuperacion, verificarCorreo,
+} from './api/auth'
 import { ErrorApi } from './api/cliente'
 import { useAuth } from './auth/contexto'
 import {
@@ -17,6 +21,7 @@ const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 type Fruto = 'jitomate' | 'aguacate'
 type Tejido = 'exterior' | 'cascara' | 'pulpa'
 type Nivel = 'sano' | 'leve' | 'moderado' | 'severo'
+type SeccionCaptura = 'almacenamiento' | 'calibracion' | 'preparacion'
 type Vista =
   | 'inicio'
   | 'captura'
@@ -442,7 +447,7 @@ function FotoEditable({
 }
 
 function App() {
-  const { estado: estadoSesion, usuario, iniciarSesion, registrar, cerrarSesion, peticionConSesion } = useAuth()
+  const { estado: estadoSesion, usuario, iniciarSesion, registrar, cerrarSesion, renovarSesion, peticionConSesion } = useAuth()
   const [fotoPerfil, setFotoPerfil] = useState<string | null>(null)
   const [vistaElegida, setVista] = useState<Vista>(TOKEN_RESTABLECER ? 'nueva-contrasena' : TOKEN_VERIFICAR ? 'inicio-sesion' : 'inicio')
   // Sin sesión solo se pueden ver las pantallas de acceso
@@ -479,8 +484,6 @@ function App() {
   }
   const [registroSeleccionado, setRegistroSeleccionado] = useState('')
   const [registroEnEdicion, setRegistroEnEdicion] = useState<string | null>(null)
-  const [compartiendoRegistro, setCompartiendoRegistro] = useState<string | null>(null)
-  const [errorCompartir, setErrorCompartir] = useState('')
   const [vistaEditor, setVistaEditor] = useState(0)
   const [objetivoEditor, setObjetivoEditor] = useState<'danio' | 'fruto'>('danio')
   const [herramientaEditor, setHerramientaEditor] = useState<'pincel' | 'borrador'>('pincel')
@@ -514,12 +517,12 @@ function App() {
   const [comentarioTratamiento, setComentarioTratamiento] = useState('')
   // Última pantalla del análisis en curso, para regresar a ella (por ejemplo desde Tratamientos)
   const [ultimaVistaAnalisis, setUltimaVistaAnalisis] = useState<Vista>('captura')
+  const [seccionCaptura, setSeccionCaptura] = useState<SeccionCaptura>('preparacion')
   const [tratamientoEditando, setTratamientoEditando] = useState<{ id: number; nombre: string } | null>(null)
   const [tratamientoPorEliminar, setTratamientoPorEliminar] = useState<number | null>(null)
   const [mensajeTratamientos, setMensajeTratamientos] = useState('')
   const [paginaHistorial, setPaginaHistorial] = useState(0)
   const [detalleDesdeHistorial, setDetalleDesdeHistorial] = useState(true)
-  const [menuAbierto, setMenuAbierto] = useState(false)
   const [ayudaAbierta, setAyudaAbierta] = useState(false)
   const [eventoInstalar, setEventoInstalar] = useState<EventoInstalar | null>(null)
   const [instalada, setInstalada] = useState(yaInstalada)
@@ -551,6 +554,12 @@ function App() {
   const [exportando, setExportando] = useState(false)
   const [errorExportacion, setErrorExportacion] = useState('')
   const [correoAcceso, setCorreoAcceso] = useState('')
+  const [modoLogin, setModoLogin] = useState<'contrasena' | 'telegram'>('contrasena')
+  const [correoLoginTelegram, setCorreoLoginTelegram] = useState('')
+  const [codigoLoginTelegramEnviado, setCodigoLoginTelegramEnviado] = useState(false)
+  const [correoRecuperacionTelegram, setCorreoRecuperacionTelegram] = useState('')
+  const [codigoRecuperacionTelegramEnviado, setCodigoRecuperacionTelegramEnviado] = useState(false)
+  const [metodoRecuperacion, setMetodoRecuperacion] = useState<'correo' | 'telegram'>('correo')
   const [reenvioMensaje, setReenvioMensaje] = useState('')
 
   // Abre el enlace del correo de verificación (?verificar=<token>)
@@ -636,24 +645,21 @@ function App() {
     return () => controlador.abort()
   }, [usuarioId, peticionConSesion])
 
-  // Los menús de Soporte y de la cuenta se cierran al tocar fuera de ellos o con Escape
+  // El menú de Soporte se cierra al tocar fuera de él o con Escape
   useEffect(() => {
-    if (!menuAbierto && !ayudaAbierta) return
+    if (!ayudaAbierta) return
     const fuera = (evento: globalThis.PointerEvent) => {
       const objetivo = evento.target as Element | null
       if (!objetivo?.closest('.help-wrap')) setAyudaAbierta(false)
-      if (!objetivo?.closest('.account-wrap')) setMenuAbierto(false)
     }
-    const tecla = (evento: KeyboardEvent) => {
-      if (evento.key === 'Escape') { setAyudaAbierta(false); setMenuAbierto(false) }
-    }
+    const tecla = (evento: KeyboardEvent) => { if (evento.key === 'Escape') setAyudaAbierta(false) }
     document.addEventListener('pointerdown', fuera)
     document.addEventListener('keydown', tecla)
     return () => {
       document.removeEventListener('pointerdown', fuera)
       document.removeEventListener('keydown', tecla)
     }
-  }, [menuAbierto, ayudaAbierta])
+  }, [ayudaAbierta])
 
   useEffect(() => {
     if (vista !== 'editor' || !resultado || !canvasEditor.current) return
@@ -1081,7 +1087,6 @@ function App() {
       await guardarHistorialLocal(registro)
       setRegistros((actuales) => [registro, ...actuales.filter((existente) => existente.id !== id)])
       setRegistroSeleccionado(registro.id)
-      setErrorCompartir('')
       setConfirmacionEdicion(null)
       setConfirmacionVistas(false)
       if (mantenerEditor) {
@@ -1101,48 +1106,12 @@ function App() {
     }
   }
 
-  const compartirAnalisis = async (registro: Registro) => {
-    if (!registro.serverId) {
-      setErrorCompartir('Este análisis todavía no está sincronizado con el servidor.')
-      return
-    }
-    setCompartiendoRegistro(registro.id)
-    setErrorCompartir('')
-    try {
-      const jpg = await peticionConSesion<Blob>(
-        `/api/analisis/${registro.serverId}/compartir`,
-        { formato: 'blob' },
-      )
-      const nombreArchivo = `escala-analisis-${registro.serverId}.jpg`
-      const archivo = new File([jpg], nombreArchivo, { type: 'image/jpeg' })
-      const texto = `Te comparto el análisis de ${etiquetaDe(registro)} en Escala.`
-      if (navigator.share && navigator.canShare?.({ files: [archivo] })) {
-        await navigator.share({ title: 'Análisis de Escala', text: texto, files: [archivo] })
-        return
-      }
-
-      const url = URL.createObjectURL(jpg)
-      const enlace = document.createElement('a')
-      enlace.href = url
-      enlace.download = nombreArchivo
-      enlace.click()
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
-      window.location.assign(`https://wa.me/?text=${encodeURIComponent(`${texto} Adjunta la imagen JPG descargada.`)}`)
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return
-      setErrorCompartir(error instanceof Error ? error.message : 'No se pudo preparar la tarjeta para compartir.')
-    } finally {
-      setCompartiendoRegistro(null)
-    }
-  }
-
-  // El Excel (tabla con formato, resumen y gráficas con desviación estándar) lo arma el backend
-  // con las mismas filas que se ven filtradas en el historial
-  const exportar = async () => {
+  // El Excel (tabla con formato, resumen y gráficas con desviación estándar) lo arma el backend.
+  const exportar = async (registrosAExportar = registrosFiltrados) => {
     setExportando(true)
     setErrorExportacion('')
     try {
-      const filas = registrosFiltrados.map((registro) => ({
+      const filas = registrosAExportar.map((registro) => ({
         id: registro.id,
         etiqueta: registro.etiqueta ?? null,
         fruto: registro.fruto,
@@ -1191,6 +1160,7 @@ function App() {
     setComentarioTratamiento('')
     setCalibraciones([{ cm: '', px: '' }, { cm: '', px: '' }])
     setUltimaVistaAnalisis('captura')
+    setSeccionCaptura('preparacion')
   }
 
   // Empieza un análisis desde cero (descarta el que esté en curso)
@@ -1199,7 +1169,6 @@ function App() {
     setAvisoAnalisis('')
     setMensajeError('')
     setVista('captura')
-    setMenuAbierto(false)
   }
 
   // Hay un análisis sin guardar si ya se cargó una foto o se escribió algún dato
@@ -1213,7 +1182,6 @@ function App() {
       return
     }
     setVista(ultimaVistaAnalisis)
-    setMenuAbierto(false)
   }
 
   const validarDatosAlmacenamiento = () => {
@@ -1642,8 +1610,15 @@ function App() {
 
   const irA = (destino: Vista) => {
     if (VISTAS_ANALISIS.includes(vista)) setUltimaVistaAnalisis(vista)
+    if (destino !== 'recuperar-acceso') {
+      setCodigoRecuperacionTelegramEnviado(false)
+      setMetodoRecuperacion('correo')
+    }
+    if (destino !== 'inicio-sesion') {
+      setCodigoLoginTelegramEnviado(false)
+      setModoLogin('contrasena')
+    }
     setVista(destino)
-    setMenuAbierto(false)
     setErrorAcceso('')
     setErroresCampo({})
     setContrasenaNueva('')
@@ -1728,6 +1703,36 @@ function App() {
     void enviarAcceso(validarLogin(correo, contrasena), () => iniciarSesion(correo, contrasena))
   }
 
+  const enviarCodigoLoginTelegram = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const correo = String(new FormData(event.currentTarget).get('correo') ?? '').trim()
+    const errorCorreo = validarCorreo(correo)
+    if (errorCorreo) {
+      setErroresCampo({ correo: errorCorreo })
+      setErrorAcceso('')
+      return
+    }
+    void enviarAcceso({}, () => solicitarCodigoLoginTelegram(correo), () => {
+      setCorreoLoginTelegram(correo)
+      setCodigoLoginTelegramEnviado(true)
+      setAvisoAcceso('Si la cuenta tiene Telegram verificado, recibirás un código en ese chat.')
+    })
+  }
+
+  const confirmarLoginTelegram = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const codigo = String(new FormData(event.currentTarget).get('codigo') ?? '').trim()
+    if (!/^\d{6}$/.test(codigo)) {
+      setErroresCampo({ codigo: 'Escribe el código de 6 dígitos.' })
+      setErrorAcceso('')
+      return
+    }
+    void enviarAcceso({}, async () => {
+      const respuesta = await iniciarSesionTelegram(correoLoginTelegram, codigo)
+      renovarSesion(respuesta)
+    }, () => irA('inicio'))
+  }
+
   const confirmarRegistro = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const datos = new FormData(event.currentTarget)
@@ -1754,6 +1759,37 @@ function App() {
     void enviarAcceso(errorCorreo ? { correo: errorCorreo } : {}, () => solicitarRecuperacion(correo), () => {
       irA('revisa-correo')
       setCorreoAcceso(correo)
+    })
+  }
+
+  const enviarCodigoRecuperacionTelegram = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const correo = String(new FormData(event.currentTarget).get('correo') ?? '').trim()
+    const errorCorreo = validarCorreo(correo)
+    if (errorCorreo) {
+      setErroresCampo({ correo: errorCorreo })
+      setErrorAcceso('')
+      return
+    }
+    void enviarAcceso({}, () => solicitarCodigoRecuperacionTelegram(correo), () => {
+      setCorreoRecuperacionTelegram(correo)
+      setCodigoRecuperacionTelegramEnviado(true)
+      setAvisoAcceso('Si la cuenta tiene Telegram verificado, recibirás un código en ese chat.')
+    })
+  }
+
+  const confirmarRecuperacionTelegram = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const datos = new FormData(event.currentTarget)
+    const codigo = String(datos.get('codigo') ?? '').trim()
+    const contrasena = String(datos.get('contrasena') ?? '')
+    const confirmacion = String(datos.get('confirmacion') ?? '')
+    const errores: ErroresFormulario<string> = validarNuevaContrasena(contrasena, confirmacion)
+    if (!/^\d{6}$/.test(codigo)) errores.codigo = 'Escribe el código de 6 dígitos.'
+    void enviarAcceso(errores, () => restablecerContrasenaTelegram(correoRecuperacionTelegram, codigo, contrasena), () => {
+      cerrarSesion()
+      irA('inicio-sesion')
+      setAvisoAcceso('Tu contraseña se actualizó. Inicia sesión con la nueva.')
     })
   }
 
@@ -1814,62 +1850,44 @@ function App() {
               <span>escala</span>
             </button>
             <div className="breadcrumbs"><span>Laboratorio</span><span aria-hidden="true">/</span><strong>Supervisión y calidad</strong></div>
-            <div className="topbar-institutional">
-              <img src={logosTec} alt="Tecnológico Nacional de México · Instituto Tecnológico de Tepic" width="798" height="202" />
-            </div>
             <div className="header-actions">
               {eventoInstalar && !instalada && (
                 <button className="install-trigger" onClick={() => void instalarApp()}>Instalar app</button>
               )}
-              <div className="help-wrap">
-                <button className="help-trigger" onClick={() => { setAyudaAbierta((abierta) => !abierta); setMenuAbierto(false) }} aria-expanded={ayudaAbierta}>Soporte</button>
-                {ayudaAbierta && (
-                  <div className="help-popover" role="dialog" aria-label="Soporte">
-                    <strong>Consejos para la fotografía</strong>
-                    <ul>
-                      <li>Luz difusa y uniforme, sin reflejos ni sombras.</li>
-                      <li>El fruto completo dentro del marco, a unos 30 cm.</li>
-                      <li>Celular quieto para que la imagen salga enfocada.</li>
-                      <li>Fondo liso y claro.</li>
-                    </ul>
-                    {!instalada && (
-                      <small className="help-install">
-                        {eventoInstalar
-                          ? 'Puedes instalar Escala en este dispositivo con el botón "Instalar app".'
-                          : esIphone
-                            ? 'Para instalar Escala en iPhone, abre Compartir y elige "Agregar a pantalla de inicio".'
-                            : 'Para instalar Escala, usa la opción "Instalar" del menú del navegador.'}
-                      </small>
-                    )}
-                    <a className="button button--secondary" href={enlaceReporte(usuario?.nombre ?? '', usuario?.correo ?? '', vista, mensajeError)}>Reportar un problema</a>
-                    <small>También puedes escribirnos a <a href={`mailto:${CORREO_SOPORTE}`}>{CORREO_SOPORTE}</a></small>
-                  </div>
-                )}
-              </div>
-              <div className="account-wrap">
-                <button
-                  className="account-trigger"
-                  onClick={() => { setMenuAbierto((abierto) => !abierto); setAyudaAbierta(false) }}
-                  aria-label={`Cuenta de ${usuario?.nombre ?? ''}`}
-                  aria-haspopup="menu"
-                  aria-expanded={menuAbierto}
-                  title={usuario?.correo}
-                >
-                  <Avatar nombre={usuario?.nombre ?? ''} foto={fotoPerfil} className="account-trigger__avatar" />
-                </button>
-                {menuAbierto && (
-                  <div className="menu-popover account-menu" role="menu" aria-label="Cuenta">
-                    <div className="account-menu__head">
-                      <Avatar nombre={usuario?.nombre ?? ''} foto={fotoPerfil} />
-                      <span><strong>{usuario?.nombre}</strong><small>{usuario?.correo}</small></span>
-                    </div>
-                    <button role="menuitem" onClick={() => irA('perfil')}><span aria-hidden="true">◎</span>Ver perfil</button>
-                    <button role="menuitem" className="account-menu__salir" onClick={salir}><span aria-hidden="true">⇥</span>Cerrar sesión</button>
-                  </div>
-                )}
-              </div>
+            </div>
+            <div className="topbar-institutional">
+              <img src={logosTec} alt="Tecnológico Nacional de México · Instituto Tecnológico de Tepic" width="798" height="202" />
             </div>
           </header>
+        )}
+        {!esAcceso && (
+          <div className="support-row">
+            <div className="help-wrap">
+              <button className="help-trigger" onClick={() => setAyudaAbierta((abierta) => !abierta)} aria-expanded={ayudaAbierta}>Soporte</button>
+              {ayudaAbierta && (
+                <div className="help-popover" role="dialog" aria-label="Soporte">
+                  <strong>Consejos para la fotografía</strong>
+                  <ul>
+                    <li>Luz difusa y uniforme, sin reflejos ni sombras.</li>
+                    <li>El fruto completo dentro del marco, a unos 30 cm.</li>
+                    <li>Celular quieto para que la imagen salga enfocada.</li>
+                    <li>Fondo liso y claro.</li>
+                  </ul>
+                  {!instalada && (
+                    <small className="help-install">
+                      {eventoInstalar
+                        ? 'Puedes instalar Escala en este dispositivo con el botón "Instalar app".'
+                        : esIphone
+                          ? 'Para instalar Escala en iPhone, abre Compartir y elige "Agregar a pantalla de inicio".'
+                          : 'Para instalar Escala, usa la opción "Instalar" del menú del navegador.'}
+                    </small>
+                  )}
+                  <a className="button button--secondary" href={enlaceReporte(usuario?.nombre ?? '', usuario?.correo ?? '', vista, mensajeError)}>Reportar un problema</a>
+                  <small>También puedes escribirnos a <a href={`mailto:${CORREO_SOPORTE}`}>{CORREO_SOPORTE}</a></small>
+                </div>
+              )}
+            </div>
+          </div>
         )}
 
       {esAcceso && (
@@ -1884,26 +1902,61 @@ function App() {
           <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
           <p className="eyebrow">LABORATORIO / ESCALA</p>
           <PageHeading title="Inicia sesión" subtitle="Accede a tu laboratorio para continuar." />
-          <form onSubmit={confirmarLogin} onInput={limpiarErrorCampo} noValidate>
-            {avisoAcceso && !errorAcceso && <div className="notice notice--success" role="status">{avisoAcceso}</div>}
-            {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
-            {errorAcceso.startsWith(TEXTO_SIN_VERIFICAR) && (
-              <>
-                <button className="button button--secondary" type="button" onClick={() => void reenviarEnlace(correoAcceso)}>Reenviar enlace de verificación</button>
-                {reenvioMensaje && <div className="notice notice--success" role="status">{reenvioMensaje}</div>}
-              </>
-            )}
-            <CampoAcceso etiqueta="Correo electrónico" error={erroresCampo.correo}>
-              <input type="email" name="correo" autoComplete="email" placeholder="nombre@laboratorio.com" />
-            </CampoAcceso>
-            <CampoAcceso etiqueta="Contraseña" error={erroresCampo.contrasena}>
-              <InputContrasena name="contrasena" autoComplete="current-password" placeholder="Tu contraseña" />
-            </CampoAcceso>
-            <button className="text-button auth-link" type="button" onClick={() => irA('recuperar-acceso')}>¿Olvidaste tu contraseña?</button>
-            <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
-              {enviandoAcceso ? 'Iniciando sesión…' : 'Iniciar sesión'}
-            </button>
-          </form>
+          <div className="auth-switch">
+            <button className="text-button" type="button" onClick={() => {
+              setModoLogin('telegram'); setCodigoLoginTelegramEnviado(false); setAvisoAcceso(''); setErrorAcceso(''); setErroresCampo({})
+            }}>Con Telegram</button>
+          </div>
+          {modoLogin === 'contrasena' ? (
+            <form onSubmit={confirmarLogin} onInput={limpiarErrorCampo} noValidate>
+              {avisoAcceso && !errorAcceso && <div className="notice notice--success" role="status">{avisoAcceso}</div>}
+              {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
+              {errorAcceso.startsWith(TEXTO_SIN_VERIFICAR) && (
+                <>
+                  <button className="button button--secondary" type="button" onClick={() => void reenviarEnlace(correoAcceso)}>Reenviar enlace de verificación</button>
+                  {reenvioMensaje && <div className="notice notice--success" role="status">{reenvioMensaje}</div>}
+                </>
+              )}
+              <CampoAcceso etiqueta="Correo electrónico" error={erroresCampo.correo}>
+                <input type="email" name="correo" autoComplete="email" placeholder="nombre@laboratorio.com" />
+              </CampoAcceso>
+              <CampoAcceso etiqueta="Contraseña" error={erroresCampo.contrasena}>
+                <InputContrasena name="contrasena" autoComplete="current-password" placeholder="Tu contraseña" />
+              </CampoAcceso>
+              <button className="text-button auth-link" type="button" onClick={() => irA('recuperar-acceso')}>¿Olvidaste tu contraseña?</button>
+              <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
+                {enviandoAcceso ? 'Iniciando sesión…' : 'Iniciar sesión'}
+              </button>
+            </form>
+          ) : codigoLoginTelegramEnviado ? (
+            <form onSubmit={confirmarLoginTelegram} onInput={limpiarErrorCampo} noValidate>
+              {avisoAcceso && <div className="notice notice--success" role="status">{avisoAcceso}</div>}
+              {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
+              <p>Cuenta: <strong>{correoLoginTelegram}</strong></p>
+              <CampoAcceso etiqueta="Código de Telegram" error={erroresCampo.codigo}>
+                <input name="codigo" inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
+              </CampoAcceso>
+              <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
+                {enviandoAcceso ? 'Validando…' : 'Iniciar sesión'}
+              </button>
+              <button className="button button--secondary" type="button" onClick={() => {
+                setCodigoLoginTelegramEnviado(false); setAvisoAcceso(''); setErrorAcceso('')
+              }}>Cambiar correo o reenviar código</button>
+              <button className="text-button auth-link" type="button" onClick={() => irA('recuperar-acceso')}>¿Olvidaste tu contraseña?</button>
+            </form>
+          ) : (
+            <form onSubmit={enviarCodigoLoginTelegram} onInput={limpiarErrorCampo} noValidate>
+              {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
+              <CampoAcceso etiqueta="Correo electrónico" error={erroresCampo.correo}>
+                <input type="email" name="correo" autoComplete="email" placeholder="nombre@laboratorio.com" defaultValue={correoLoginTelegram} />
+              </CampoAcceso>
+              <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
+                {enviandoAcceso ? 'Enviando…' : 'Enviar código por Telegram'}
+              </button>
+              <button className="text-button auth-link" type="button" onClick={() => irA('recuperar-acceso')}>¿Olvidaste tu contraseña?</button>
+              <small>Debes confirmar tu correo y vincular y verificar Telegram previamente desde tu perfil.</small>
+            </form>
+          )}
           <p className="auth-switch">¿Aún no tienes cuenta? <button className="text-button" onClick={() => irA('registro')}>Crear cuenta</button></p>
           <small>Tu sesión se mantiene en este navegador hasta que la cierres o expire.</small>
         </section>
@@ -1946,18 +1999,65 @@ function App() {
         <section className="card auth-card">
           <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
           <p className="eyebrow">LABORATORIO / ESCALA</p>
-          <PageHeading title="Recupera tu acceso" subtitle="Te enviaremos instrucciones para restablecer tu contraseña." />
-          <form onSubmit={confirmarRecuperacion} onInput={limpiarErrorCampo} noValidate>
-            {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
-            <CampoAcceso etiqueta="Correo electrónico" error={erroresCampo.correo}>
-              <input type="email" name="correo" autoComplete="email" placeholder="nombre@laboratorio.com" defaultValue={correoAcceso} />
-            </CampoAcceso>
-            <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
-              {enviandoAcceso ? 'Enviando…' : 'Enviar instrucciones'}
-            </button>
-          </form>
+          <PageHeading title="Recupera tu acceso" subtitle="Elige cómo quieres restablecer tu contraseña." />
+          <div className="auth-switch">
+            <button className="text-button" type="button" onClick={() => {
+              setMetodoRecuperacion('correo'); setCodigoRecuperacionTelegramEnviado(false); setErrorAcceso(''); setErroresCampo({})
+            }}>Por correo</button>
+            <button className="text-button" type="button" onClick={() => {
+              setMetodoRecuperacion('telegram'); setCodigoRecuperacionTelegramEnviado(false); setErrorAcceso(''); setErroresCampo({})
+            }}>Por Telegram</button>
+          </div>
+          {metodoRecuperacion === 'correo' ? (
+            <form onSubmit={confirmarRecuperacion} onInput={limpiarErrorCampo} noValidate>
+              {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
+              <CampoAcceso etiqueta="Correo electrónico" error={erroresCampo.correo}>
+                <input type="email" name="correo" autoComplete="email" placeholder="nombre@laboratorio.com" defaultValue={correoAcceso} />
+              </CampoAcceso>
+              <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
+                {enviandoAcceso ? 'Enviando…' : 'Enviar enlace'}
+              </button>
+            </form>
+          ) : (
+            <>
+              {codigoRecuperacionTelegramEnviado ? (
+                <form onSubmit={confirmarRecuperacionTelegram} onInput={limpiarErrorCampo} noValidate>
+                  {avisoAcceso && <div className="notice notice--success" role="status">{avisoAcceso}</div>}
+                  {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
+                  <p>Cuenta: <strong>{correoRecuperacionTelegram}</strong></p>
+                  <CampoAcceso etiqueta="Código de Telegram" error={erroresCampo.codigo}>
+                    <input name="codigo" inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
+                  </CampoAcceso>
+                  <CampoAcceso etiqueta="Nueva contraseña" error={erroresCampo.contrasena} ayuda={<RequisitosContrasena contrasena={contrasenaNueva} />}>
+                    <InputContrasena name="contrasena" autoComplete="new-password" placeholder="Mínimo 8 caracteres"
+                      onChange={(event) => setContrasenaNueva(event.target.value)} />
+                  </CampoAcceso>
+                  <CampoAcceso etiqueta="Confirmar contraseña" error={erroresCampo.confirmacion}>
+                    <InputContrasena name="confirmacion" autoComplete="new-password" placeholder="Repite la contraseña" />
+                  </CampoAcceso>
+                  <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
+                    {enviandoAcceso ? 'Guardando…' : 'Cambiar contraseña'}
+                  </button>
+                  <button className="button button--secondary" type="button" onClick={() => {
+                    setCodigoRecuperacionTelegramEnviado(false); setAvisoAcceso(''); setErrorAcceso('')
+                  }}>Cambiar correo o reenviar código</button>
+                </form>
+              ) : (
+                <form onSubmit={enviarCodigoRecuperacionTelegram} onInput={limpiarErrorCampo} noValidate>
+                  {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
+                  <CampoAcceso etiqueta="Correo electrónico" error={erroresCampo.correo}>
+                    <input type="email" name="correo" autoComplete="email" placeholder="nombre@laboratorio.com" defaultValue={correoRecuperacionTelegram} />
+                  </CampoAcceso>
+                  <button className="button button--primary" type="submit" disabled={enviandoAcceso}>
+                    {enviandoAcceso ? 'Enviando…' : 'Enviar código por Telegram'}
+                  </button>
+                </form>
+              )}
+              <small>El correo debe estar confirmado y el código se envía al Telegram vinculado y verificado; vence en 10 minutos.</small>
+            </>
+          )}
           <button className="text-button auth-link" onClick={() => irA('inicio-sesion')}>Volver a iniciar sesión</button>
-          <small>Por seguridad, la respuesta será la misma exista o no una cuenta con este correo.</small>
+          {metodoRecuperacion === 'correo' && <small>Por seguridad, la respuesta será la misma exista o no una cuenta con ese correo.</small>}
         </section>
       )}
 
@@ -2159,55 +2259,70 @@ function App() {
               {mensajeError && <div className="notice notice--error" role="alert">{mensajeError}</div>}
             </section>
             <div className="capture-side">
-              <CamposAlmacenamiento
-                tratamientos={tratamientos}
-                tratamientoId={tratamientoId}
-                onTratamiento={(valor) => setTratamientoId(valor)}
-                temperaturaC={temperaturaC}
-                onTemperatura={(valor) => setTemperaturaC(valor)}
-                diasAlmacenamiento={diasAlmacenamiento}
-                onDias={(valor) => setDiasAlmacenamiento(valor)}
-                etiqueta={etiqueta}
-                onEtiqueta={setEtiqueta}
-                comentario={comentarioTratamiento}
-                onComentario={setComentarioTratamiento}
-                onAdministrar={abrirTratamientos}
-              />
-              <section className="card">
-                <h2>Calibración física (opcional)</h2>
-                <p>Para medir en cm, incluye una regla u otra referencia de tamaño conocido en cada foto, en el mismo plano que el fruto. La distancia cámara-fruto, por sí sola, no calibra la imagen.</p>
-                {Array.from({ length: cantidadFotos }, (_, index) => {
-                  const calibracion = calibraciones[index] ?? { cm: '', px: '' }
-                  return (
-                    <div className="calibration-view" key={`calibration-${index}`}>
-                      <h3>Vista {index + 1}</h3>
-                      <label>Tamaño real de la referencia (cm)
-                        <input type="number" min="0" step="any" value={calibracion.cm} onChange={(event) => {
-                          setCalibraciones((actuales) => actuales.map((valor, indice) => indice === index
-                            ? { ...valor, cm: event.target.value }
-                            : valor))
-                        }} />
-                      </label>
-                      <label>Longitud de esa referencia en la imagen original (píxeles)
-                        <input type="number" min="0" step="any" value={calibracion.px} onChange={(event) => {
-                          setCalibraciones((actuales) => actuales.map((valor, indice) => indice === index
-                            ? { ...valor, px: event.target.value }
-                            : valor))
-                        }} />
-                      </label>
+              <section className="card capture-step-card">
+                <div className="capture-step-tabs" role="group" aria-label="Secciones de captura">
+                  <button type="button" className={seccionCaptura === 'preparacion' ? 'active' : ''} aria-pressed={seccionCaptura === 'preparacion'} onClick={() => setSeccionCaptura('preparacion')}>Preparación</button>
+                  <button type="button" className={seccionCaptura === 'almacenamiento' ? 'active' : ''} aria-pressed={seccionCaptura === 'almacenamiento'} onClick={() => setSeccionCaptura('almacenamiento')}>Datos</button>
+                  <button type="button" className={seccionCaptura === 'calibracion' ? 'active' : ''} aria-pressed={seccionCaptura === 'calibracion'} onClick={() => setSeccionCaptura('calibracion')}>Calibración</button>
+                </div>
+                <div className="capture-step-content">
+                  {seccionCaptura === 'almacenamiento' && (
+                    <CamposAlmacenamiento
+                      tratamientos={tratamientos}
+                      tratamientoId={tratamientoId}
+                      onTratamiento={setTratamientoId}
+                      temperaturaC={temperaturaC}
+                      onTemperatura={setTemperaturaC}
+                      diasAlmacenamiento={diasAlmacenamiento}
+                      onDias={setDiasAlmacenamiento}
+                      etiqueta={etiqueta}
+                      onEtiqueta={setEtiqueta}
+                      comentario={comentarioTratamiento}
+                      onComentario={setComentarioTratamiento}
+                      onAdministrar={abrirTratamientos}
+                    />
+                  )}
+                  {seccionCaptura === 'calibracion' && (
+                    <div className="calibration-fields">
+                      <h2>Calibración física (opcional)</h2>
+                      <p>Para medir en cm, incluye una regla u otra referencia de tamaño conocido en cada foto, en el mismo plano que el fruto. La distancia cámara-fruto, por sí sola, no calibra la imagen.</p>
+                      {Array.from({ length: cantidadFotos }, (_, index) => {
+                        const calibracion = calibraciones[index] ?? { cm: '', px: '' }
+                        return (
+                          <div className="calibration-view" key={`calibration-${index}`}>
+                            <h3>Vista {index + 1}</h3>
+                            <label>Tamaño real de la referencia (cm)
+                              <input type="number" min="0" step="any" value={calibracion.cm} onChange={(event) => {
+                                setCalibraciones((actuales) => actuales.map((valor, indice) => indice === index
+                                  ? { ...valor, cm: event.target.value }
+                                  : valor))
+                              }} />
+                            </label>
+                            <label>Longitud de esa referencia en la imagen original (píxeles)
+                              <input type="number" min="0" step="any" value={calibracion.px} onChange={(event) => {
+                                setCalibraciones((actuales) => actuales.map((valor, indice) => indice === index
+                                  ? { ...valor, px: event.target.value }
+                                  : valor))
+                              }} />
+                            </label>
+                          </div>
+                        )
+                      })}
+                      <small>Ingresa ambos valores para cada vista que quieras medir. Si falta una vista contada, el resultado físico será “Sin calibrar”. La distancia cámara-fruto solo puede usarse con los parámetros ópticos de la cámara; no se usa como si fuera el tamaño de la referencia.</small>
                     </div>
-                  )
-                })}
-                <small>Ingresa ambos valores para cada vista que quieras medir. Si falta una vista contada, el resultado físico será “Sin calibrar”. La distancia cámara-fruto solo puede usarse con los parámetros ópticos de la cámara; no se usa como si fuera el tamaño de la referencia.</small>
-              </section>
-              <section className="card prep-card">
-                <h2>Prepara la captura</h2>
-                <p className="eyebrow">Guía de preparación</p>
-                <h3>Distancia y perspectiva</h3>
-                <p>Coloca el fruto centrado y la cámara perpendicular. La distancia de 30 cm es solo una guía: la medida física se calcula con la referencia de cada fotografía, no con esa distancia estimada.</p>
-                <h3>Iluminación uniforme</h3>
-                <p>Evita sombras, reflejos y luz directa. El fruto debe ocupar la mayor parte del marco, sin quedar recortado.</p>
-                <button className="text-button" onClick={() => irA('camara-denegada')}>¿Problemas con la cámara?</button>
+                  )}
+                  {seccionCaptura === 'preparacion' && (
+                    <div className="prep-card">
+                      <h2>Prepara la captura</h2>
+                      <p className="eyebrow">Guía de preparación</p>
+                      <h3>Distancia y perspectiva</h3>
+                      <p>Coloca el fruto centrado y la cámara perpendicular. La distancia de 30 cm es solo una guía: la medida física se calcula con la referencia de cada fotografía, no con esa distancia estimada.</p>
+                      <h3>Iluminación uniforme</h3>
+                      <p>Evita sombras, reflejos y luz directa. El fruto debe ocupar la mayor parte del marco, sin quedar recortado.</p>
+                      <button className="text-button" onClick={() => irA('camara-denegada')}>¿Problemas con la cámara?</button>
+                    </div>
+                  )}
+                </div>
               </section>
             </div>
           </div>
@@ -2235,20 +2350,22 @@ function App() {
               </div>
             </section>
             <div className="review-side">
-              <CamposAlmacenamiento
-                tratamientos={tratamientos}
-                tratamientoId={tratamientoId}
-                onTratamiento={setTratamientoId}
-                temperaturaC={temperaturaC}
-                onTemperatura={setTemperaturaC}
-                diasAlmacenamiento={diasAlmacenamiento}
-                onDias={setDiasAlmacenamiento}
-                etiqueta={etiqueta}
-                onEtiqueta={setEtiqueta}
-                comentario={comentarioTratamiento}
-                onComentario={setComentarioTratamiento}
-                onAdministrar={abrirTratamientos}
-              />
+              <section className="card">
+                <CamposAlmacenamiento
+                  tratamientos={tratamientos}
+                  tratamientoId={tratamientoId}
+                  onTratamiento={setTratamientoId}
+                  temperaturaC={temperaturaC}
+                  onTemperatura={setTemperaturaC}
+                  diasAlmacenamiento={diasAlmacenamiento}
+                  onDias={setDiasAlmacenamiento}
+                  etiqueta={etiqueta}
+                  onEtiqueta={setEtiqueta}
+                  comentario={comentarioTratamiento}
+                  onComentario={setComentarioTratamiento}
+                  onAdministrar={abrirTratamientos}
+                />
+              </section>
               {mensajeError && <div className="notice notice--error" role="alert">{mensajeError}</div>}
               <section className="card">
                 <h2>Antes de continuar</h2>
@@ -2485,14 +2602,12 @@ function App() {
       {vista === 'guardado' && seleccionado && (
         <>
           <PageHeading title="Análisis guardado" subtitle="La muestra se agregó al historial de tu laboratorio." />
-          {errorCompartir && <div className="notice notice--error" role="alert">{errorCompartir}</div>}
           <section className="card saved-card">
             <div className="auth-success-icon" aria-hidden="true">✓</div>
             <h2>Guardado correcto</h2>
             <p>La muestra “{etiquetaDe(seleccionado)}” está disponible en tu historial.</p>
             <ResultMetric registro={seleccionado} />
           </section>
-          {seleccionado.serverId && <button className="button button--whatsapp button--wide" disabled={compartiendoRegistro === seleccionado.id} onClick={() => void compartirAnalisis(seleccionado)}><WhatsAppIcon />{compartiendoRegistro === seleccionado.id ? 'Preparando tarjeta…' : 'Compartir por WhatsApp'}</button>}
           <button className="button button--primary button--wide" onClick={() => irARegistro(seleccionado, false)}>Ver detalle y registrar resultados</button>
           <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Ir al historial</button>
           <button className="button button--secondary button--wide" onClick={iniciarAnalisis}>Nuevo análisis</button>
@@ -2503,7 +2618,6 @@ function App() {
         <>
           <PageHeading title={registrosFiltrados.length ? 'Historial de análisis' : 'Historial vacío'} subtitle="Consulta y edita tus análisis guardados." />
           {mensajeError && <div className="notice notice--warning" role="status">{mensajeError}</div>}
-          {errorCompartir && <div className="notice notice--error" role="alert">{errorCompartir}</div>}
           <div className="page-toolbar">
             {errorExportacion && <div className="notice notice--error" role="alert">{errorExportacion}</div>}
             <button className="button button--primary" onClick={() => void exportar()} disabled={!registrosFiltrados.length || exportando}>{exportando ? 'Generando Excel…' : 'Exportar a Excel'}</button>
@@ -2521,7 +2635,7 @@ function App() {
           <div className="history-results">
             {registrosFiltrados.length ? (
               <section className="record-list">
-                {registrosPagina.map((registro) => <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} onEdit={() => editarRegistro(registro)} onShare={registro.serverId ? () => void compartirAnalisis(registro) : undefined} shareDisabled={compartiendoRegistro === registro.id} />)}
+                {registrosPagina.map((registro) => <RecordCard key={registro.id} registro={registro} onClick={() => irARegistro(registro)} onEdit={() => editarRegistro(registro)} />)}
                 <Paginador
                   pagina={paginaHistorial}
                   total={registrosFiltrados.length}
@@ -2639,7 +2753,6 @@ function App() {
       {vista === 'detalle' && seleccionado && (
         <>
           <PageHeading title="Detalle de registro" subtitle={`Muestra ${etiquetaDe(seleccionado)} · ${fechaLegible(seleccionado)}`} />
-          {errorCompartir && <div className="notice notice--error" role="alert">{errorCompartir}</div>}
           <div className="detail-layout">
             <section className="card detail-images">
               <h2>{seleccionado.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {seleccionado.tipoTejido === 'pulpa' ? 'Pulpa' : seleccionado.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</h2>
@@ -2676,7 +2789,6 @@ function App() {
                 <p>Días de almacenamiento: {seleccionado.diasAlmacenamiento ?? 'Sin especificar'}</p>
               </section>
               <ResultadosObtenidos key={seleccionado.id} registro={seleccionado} onGuardar={(texto) => guardarResultados(seleccionado, texto)} />
-              {seleccionado.serverId && <button className="button button--whatsapp button--wide" disabled={compartiendoRegistro === seleccionado.id} onClick={() => void compartirAnalisis(seleccionado)}><WhatsAppIcon />{compartiendoRegistro === seleccionado.id ? 'Preparando tarjeta…' : 'Compartir por WhatsApp'}</button>}
               <button className="button button--primary button--wide" onClick={() => editarRegistro(seleccionado)}>Editar análisis</button>
               {detalleDesdeHistorial && <button className="button button--secondary button--wide" onClick={() => irA('historial')}>Volver al historial</button>}
               <button className="button button--primary button--wide" onClick={abrirAnalisis}>{hayAnalisisEnCurso ? 'Continuar análisis' : 'Nuevo análisis'}</button>
@@ -2699,6 +2811,10 @@ function App() {
       {vista === 'estadisticas' && (
         <>
           <PageHeading title="Estadísticas" subtitle="Resumen de tus análisis guardados, según los filtros que elijas." />
+          <div className="page-toolbar">
+            {errorExportacion && <div className="notice notice--error" role="alert">{errorExportacion}</div>}
+            <button className="button button--primary" onClick={() => void exportar(registrosEstadisticas)} disabled={!registrosEstadisticas.length || exportando}>{exportando ? 'Generando Excel…' : 'Exportar a Excel'}</button>
+          </div>
           <section className="card filter-card">
             <FiltrosRegistros
               busqueda={busquedaEstadisticas} onBusqueda={setBusquedaEstadisticas}
@@ -3021,7 +3137,7 @@ function CamposAlmacenamiento({
   onAdministrar: () => void
 }) {
   return (
-    <section className="card storage-fields">
+    <div className="storage-fields">
       <h2>Datos de almacenamiento</h2>
       <label>Etiqueta del fruto
         <input type="text" maxLength={60} required value={etiqueta} onChange={(event) => onEtiqueta(event.target.value)} placeholder="Ej. J-014 o Lote 3 · fruto 2" />
@@ -3045,7 +3161,7 @@ function CamposAlmacenamiento({
       </label>
       {!tratamientos.length && <small>Aún no hay tratamientos registrados.</small>}
       <button className="button button--secondary" type="button" onClick={onAdministrar}>Administrar tratamientos</button>
-    </section>
+    </div>
   )
 }
 
@@ -3065,26 +3181,14 @@ function fechaLegible(registro: Registro) {
   return new Date(instante).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-function WhatsAppIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="currentColor">
-      <path d="M12.04 2a9.87 9.87 0 0 0-8.48 14.93L2 22l5.24-1.52A9.93 9.93 0 1 0 12.04 2Zm0 18.1a8.17 8.17 0 0 1-4.17-1.14l-.3-.18-3.1.9.93-3.02-.2-.31A8.16 8.16 0 1 1 12.04 20.1Zm4.48-6.12c-.25-.13-1.48-.73-1.71-.81-.23-.08-.4-.13-.57.13-.17.25-.65.81-.8.98-.15.17-.3.19-.55.06-.25-.12-1.06-.39-2.02-1.24-.75-.67-1.25-1.49-1.4-1.74-.14-.25-.01-.39.11-.52.11-.11.25-.29.37-.44.12-.14.16-.25.25-.42.08-.17.04-.31-.02-.44-.07-.12-.57-1.37-.78-1.88-.2-.49-.41-.42-.57-.43h-.49c-.17 0-.44.06-.67.31-.23.25-.88.86-.88 2.1s.9 2.44 1.02 2.61c.13.17 1.77 2.71 4.29 3.8.6.26 1.06.41 1.42.52.6.19 1.15.16 1.58.1.48-.07 1.48-.61 1.69-1.2.21-.59.21-1.1.15-1.2-.06-.1-.23-.16-.48-.29Z" />
-    </svg>
-  )
-}
-
 function RecordCard({
   registro,
   onClick,
   onEdit,
-  onShare,
-  shareDisabled = false,
 }: {
   registro: Registro
   onClick: () => void
   onEdit?: () => void
-  onShare?: () => void
-  shareDisabled?: boolean
 }) {
   return (
     <article className="card record-card">
@@ -3095,7 +3199,6 @@ function RecordCard({
       <div className="record-actions">
         <button className="button button--detail" onClick={onClick}>Ver detalle</button>
         {onEdit && <button className="button button--edit" onClick={onEdit}>Editar análisis</button>}
-        {onShare && <button className="button button--whatsapp" disabled={shareDisabled} onClick={onShare} aria-label={`Compartir ${etiquetaDe(registro)} por WhatsApp`}><WhatsAppIcon />{shareDisabled ? 'Preparando…' : 'Compartir'}</button>}
       </div>
     </article>
   )

@@ -15,9 +15,16 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ✅ Listo | GET | `/api/salud` | — | `200` `{estado, base_datos, analizador, modelo_yolo_listo}` | — (siempre 200; el estado de la BD va en `base_datos`) | RNF-05 |
 | ✅ Listo | POST | `/api/auth/registro` | JSON `RegistroEntrada` | `201` `UsuarioPublico` (y envía un correo de bienvenida) | `409` correo repetido · `422` datos inválidos | RF-01, RNF-06 |
 | ✅ Listo | POST | `/api/auth/login` | JSON `LoginEntrada` | `200` `TokenSalida` | `401` credenciales incorrectas · `403` cuenta desactivada · `429` bloqueado por intentos · `422` | RF-02, RNF-12 |
+| ✅ Listo | POST | `/api/auth/login-telegram/codigo` | JSON `{correo}` | `202` respuesta genérica; requiere correo confirmado y Telegram vinculado/verificado, y envía el código | `422` · `503` configuración | RF-02 |
+| ✅ Listo | POST | `/api/auth/login-telegram` | JSON `{correo, codigo}` | `200` `TokenSalida`; requiere correo confirmado y Telegram vinculado/verificado; el código se consume una vez | `401` código inválido/vencido · `422` · `503` configuración | RF-02 |
+| ✅ Listo | POST | `/api/auth/login/facebook` | JSON `{access_token, contrasena?}`; contraseña solo para vincular una cuenta existente | `200` `TokenSalida` | `401` token/contraseña inválidos · `403` cuenta no habilitada · `409` vinculación requerida · `502` proveedor · `503` configuración | RF-02 |
 | ✅ Listo | GET | `/api/auth/yo` 🔒 | — | `200` `UsuarioPublico` | `401` sin token, token inválido, expirado o emitido antes de cambiar la contraseña | RF-02 |
 | ✅ Listo | POST | `/api/auth/recuperar` | JSON `{correo}` | `202` `{detail}` (misma respuesta exista o no la cuenta) | `422` correo inválido | RF-03 |
 | ✅ Listo | POST | `/api/auth/restablecer` | JSON `{token, contrasena}` | `200` `{detail}` | `400` enlace inválido, usado o vencido · `422` contraseña inválida | RF-03 |
+| ✅ Listo | POST | `/api/auth/recuperar-telegram/codigo` | JSON `{correo}` | `202` respuesta genérica; requiere correo confirmado y Telegram vinculado/verificado, y envía el código | `422` · `503` configuración | RF-03 |
+| ✅ Listo | POST | `/api/auth/restablecer-telegram` | JSON `{correo, codigo, contrasena}` | `200` contraseña cambiada; requiere correo confirmado y Telegram vinculado/verificado; invalida sesiones y otros códigos/enlaces | `400` código inválido/vencido · `422` · `503` configuración | RF-03 |
+| ⚠️ Compatibilidad | POST | `/api/auth/recuperar-celular` | JSON `{celular, canal: "telegram"}` | API heredada; no se ofrece en la interfaz | `422` · `502`/`503` Telegram/configuración | — |
+| ⚠️ Compatibilidad | POST | `/api/auth/restablecer-celular` | JSON `{celular, codigo, contrasena}` | API heredada; no se ofrece en la interfaz | `400` código inválido/vencido · `422` datos inválidos · `503` configuración | — |
 | ✅ Listo | POST | `/api/auth/verificar` | JSON `{token}` | `200` `{detail}` (repetirlo no hace daño) | `400` enlace inválido o vencido | RF-01 |
 | ✅ Listo | POST | `/api/auth/reenviar-verificacion` | JSON `{correo}` | `202` `{detail}` (misma respuesta exista o no la cuenta) | `422` correo inválido | RF-01 |
 | ✅ Listo | GET | `/api/tratamientos` 🔒 | — | `200` lista compartida `{id,nombre,usos}` (`usos` = análisis de todos los usuarios que lo tienen) | `401` | — |
@@ -34,6 +41,14 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ✅ Listo | PATCH | `/api/analisis/{id}/resultados` 🔒 | JSON `{resultados}` (máx. 5000; vacío los borra) | `200` `{resultados, resultadosActualizadosEn}`; no reenvía fotos | `401` · `404` no existe o es de otro usuario · `422` | — |
 | ✅ Listo | POST | `/api/analisis/exportar` 🔒 | JSON `{filas: [{id, fruto, tipo_tejido, tratamiento, temperatura_c, dias_almacenamiento, porcentaje, grado, fecha_ms, fecha}]}` (máx. 10 000) | `200` archivo `.xlsx`: hoja Análisis (tabla con formato) y hoja Resumen (daño promedio por tratamiento y por grado con n, desviación estándar muestral, mínimo y máximo, y una gráfica de columnas con barras de ± 1 DE para cada uno) | `401` · `422` datos inválidos | — |
 | ✅ Listo | PATCH | `/api/perfil` 🔒 | JSON `{nombre}` | `200` `UsuarioPublico` | `401` · `422` | — |
+| ✅ Listo | GET | `/api/perfil/telegram` 🔒 | — | `200` `{vinculado, verificado}` | `401` | — |
+| ✅ Listo | POST | `/api/perfil/telegram/vinculo` 🔒 | — | `200` `{detail, url, expira_en}`; crea enlace de un solo uso, válido 10 minutos | `401` · `502`/`503` Telegram/configuración | — |
+| ✅ Listo | POST | `/api/perfil/telegram/verificaciones` 🔒 | — | `202` `{detail, challenge_id}`; envía un código para verificar la cuenta de Telegram | `401` · `409` ya verificada o Telegram no vinculado · `429` · `502`/`503` | — |
+| ✅ Listo | POST | `/api/perfil/telegram/verificaciones/confirmar` 🔒 | JSON `{challenge_id, codigo}` | `200` `{vinculado, verificado}`; consume el código y marca Telegram verificado | `400` código inválido/vencido · `401` · `409` | — |
+| ✅ Listo | POST | `/api/telegram/webhook` | JSON de actualización de Telegram + `X-Telegram-Bot-Api-Secret-Token` | `200` procesa `/start <token>` y vincula el chat en un solo uso | `403` webhook no autorizado · `502` Telegram · `503` configuración | — |
+| ⚠️ Compatibilidad | POST | `/api/perfil/celular/verificaciones` 🔒 | JSON `{celular, canal: "telegram"}` (`celular` en E.164) | API heredada para perfiles con celular; ya no aparece en la interfaz | `400` · `401` · `409` · `422` · `429` · `502`/`503` | — |
+| ⚠️ Compatibilidad | POST | `/api/perfil/celular/verificaciones/actual` 🔒 | JSON `{canal: "telegram"}` | API heredada; ya no aparece en la interfaz | `400` · `401` · `422` · `429` · `502`/`503` | — |
+| ⚠️ Compatibilidad | POST | `/api/perfil/celular/verificaciones/confirmar` 🔒 | JSON `{challenge_id, codigo}` | API heredada; el código no verifica un número nuevo | `400` · `401` · `409` · `422` | — |
 | ✅ Listo | POST | `/api/perfil/correo` 🔒 | JSON `{correo, contrasena}` (contraseña actual) | `200` `{detail, usuario, requiere_verificacion}`; con SMTP el correo nuevo debe verificarse antes del próximo login | `400` contraseña incorrecta o mismo correo · `409` correo en uso · `422` · `429` bloqueado | — |
 | ✅ Listo | POST | `/api/perfil/contrasena` 🔒 | JSON `{actual, nueva}` | `200` `TokenSalida` con un token nuevo; las demás sesiones quedan cerradas | `400` contraseña incorrecta o igual a la actual · `422` · `429` | — |
 | ✅ Listo | POST | `/api/perfil/eliminar` 🔒 | JSON `{contrasena}` | `204`; borra cuenta, análisis, fotos y foto de perfil | `400` · `429` · `503` Storage | — |
@@ -90,7 +105,7 @@ sobre el porcentaje con los límites 0, 1–10, 11–25, 26–50, 51–75 y 76�
 **LoginEntrada**: `correo` (texto), `contrasena` (texto).
 
 **UsuarioPublico** (nunca incluye la contraseña ni su hash)
-`{id, nombre, correo, rol ("usuario" | "administrador"), activo, fecha_registro}`
+`{id, nombre, correo, celular, celular_verificado, rol ("usuario" | "administrador"), activo, fecha_registro}`
 
 **TokenSalida**
 ```json
@@ -121,6 +136,14 @@ sobre el porcentaje con los límites 0, 1–10, 11–25, 26–50, 51–75 y 76�
   Se envía después de responder, así que un servidor de correo lento no retrasa el registro.
 - **Correo:** se envía por SMTP (`SMTP_*` en `.env`). Sin `SMTP_HOST` no se envía
   nada; los registros no incluyen el cuerpo del correo, enlace ni token.
+- **Telegram / OTP:** `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` y
+  `TELEGRAM_WEBHOOK_URL` se configuran solo en el backend. El usuario primero vincula
+  el bot desde su perfil; Telegram no puede iniciar conversaciones hasta que el usuario
+  pulse Iniciar. La API genera códigos aleatorios de seis dígitos, guarda solo un HMAC,
+  limita intentos a cinco y reenvíos a uno por minuto; vencen en 10 minutos. Para
+  verificar Telegram, iniciar sesión o recuperar la contraseña se requiere el correo
+  verificado y un chat Telegram vinculado. La verificación de Telegram no sustituye
+  la verificación independiente del correo.
 
 ## Ejemplo para el frontend
 

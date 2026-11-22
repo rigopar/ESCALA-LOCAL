@@ -109,6 +109,112 @@ def test_cambiar_correo_validaciones(api):
     assert r.status_code == 400 and r.json()["detail"] == perfil.CONTRASENA_INCORRECTA
 
 
+def test_cambiar_celular_requiere_codigo_otp(api, monkeypatch):
+    cliente, motor, h, *_ = api
+    with Session(motor) as s:
+        s.get(Usuario, 1).telegram_chat_id = "123456789"
+        s.commit()
+    monkeypatch.setattr(perfil.otp, "validar_configuracion", lambda canal: None)
+    monkeypatch.setattr(perfil.otp, "generar_codigo", lambda: "123456")
+    monkeypatch.setattr(perfil.telegram_bot, "enviar_codigo", lambda *_: None)
+    inicio = cliente.post(
+        "/api/perfil/celular/verificaciones",
+        json={
+            "celular": " +52 (311) 123-4567 ",
+            "canal": "telegram",
+        },
+        headers=h["ana"],
+    )
+    assert inicio.status_code == 202
+    reto = inicio.json()["challenge_id"]
+    assert "Telegram vinculado" in inicio.json()["detail"]
+    with Session(motor) as s:
+        assert s.get(Usuario, 1).celular is None
+
+    url = "/api/perfil/celular/verificaciones/confirmar"
+    assert cliente.post(url, json={"challenge_id": reto, "codigo": "000000"}, headers=h["ana"]).status_code == 400
+    r = cliente.post(url, json={"challenge_id": reto, "codigo": "123456"}, headers=h["ana"])
+    assert r.status_code == 200
+    assert r.json()["celular"] == "+523111234567"
+    assert r.json()["celular_verificado"] is False
+    assert cliente.get("/api/auth/yo", headers=h["ana"]).json()["celular_verificado"] is False
+    with Session(motor) as s:
+        assert s.get(Usuario, 1).celular == "+523111234567"
+        assert not s.get(Usuario, 1).celular_verificado
+    assert cliente.post(url, json={"challenge_id": reto, "codigo": "123456"}, headers=h["ana"]).status_code == 400
+
+
+def test_codigo_celular_se_bloquea_despues_de_cinco_intentos(api, monkeypatch):
+    cliente, motor, h, *_ = api
+    with Session(motor) as s:
+        s.get(Usuario, 1).telegram_chat_id = "123456789"
+        s.commit()
+    monkeypatch.setattr(perfil.otp, "validar_configuracion", lambda canal: None)
+    monkeypatch.setattr(perfil.otp, "generar_codigo", lambda: "123456")
+    monkeypatch.setattr(perfil.telegram_bot, "enviar_codigo", lambda *_: None)
+    inicio = cliente.post(
+        "/api/perfil/celular/verificaciones",
+        json={
+            "celular": "+523111234567",
+            "canal": "telegram",
+        },
+        headers=h["ana"],
+    )
+    challenge_id = inicio.json()["challenge_id"]
+    url = "/api/perfil/celular/verificaciones/confirmar"
+
+    for _ in range(5):
+        assert cliente.post(
+            url,
+            json={"challenge_id": challenge_id, "codigo": "000000"},
+            headers=h["ana"],
+        ).status_code == 400
+    assert cliente.post(
+        url,
+        json={"challenge_id": challenge_id, "codigo": "123456"},
+        headers=h["ana"],
+    ).status_code == 400
+    with Session(motor) as s:
+        verificacion = s.get(perfil.VerificacionCelular, challenge_id)
+        assert verificacion is not None
+        assert verificacion.intentos == 5
+        assert verificacion.usado_en is not None
+
+
+def test_verificacion_celular_requiere_autenticacion(api):
+    cliente, *_ = api
+    assert cliente.post(
+        "/api/perfil/celular/verificaciones",
+        json={"celular": "+523111234567", "canal": "sms"},
+    ).status_code == 401
+
+
+def test_codigo_al_celular_de_la_cuenta_usa_el_destino_del_servidor(api, monkeypatch):
+    cliente, motor, h, *_ = api
+    with Session(motor) as s:
+        s.get(Usuario, 1).celular = "+52 311 123 4567"
+        s.get(Usuario, 1).telegram_chat_id = "123456789"
+        s.commit()
+    enviados = []
+    monkeypatch.setattr(perfil.otp, "validar_configuracion", lambda canal: None)
+    monkeypatch.setattr(perfil.otp, "generar_codigo", lambda: "654321")
+    monkeypatch.setattr(
+        perfil.telegram_bot, "enviar_codigo",
+        lambda chat_id, codigo, nombre, proposito: enviados.append((chat_id, codigo, nombre, proposito)),
+    )
+
+    r = cliente.post(
+        "/api/perfil/celular/verificaciones/actual",
+        json={"canal": "telegram"},
+        headers=h["ana"],
+    )
+    assert r.status_code == 202
+    assert enviados == [("123456789", "654321", "Ana", perfil.otp.PROPOSITO_PERFIL)]
+    with Session(motor) as s:
+        assert s.get(Usuario, 1).celular == "+52 311 123 4567"
+        assert s.get(Usuario, 1).celular_verificado is False
+
+
 def test_cambiar_correo_con_smtp_pide_verificar(api, monkeypatch):
     cliente, motor, h, *_ = api
     monkeypatch.setenv("SMTP_HOST", "smtp.ejemplo.com")
