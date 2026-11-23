@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ErrorApi } from '../api/cliente'
 import { useAuth } from '../auth/contexto'
-import { PageHeading } from '../componentes/Comunes'
 
 type Fila = {
   id: number, fecha: string, fruto: string, nivel: string, grado: number | null, tipo_tejido: string | null,
@@ -52,7 +51,6 @@ export function Archivo() {
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA))
   return (
     <>
-      <PageHeading title="Archivo del laboratorio" subtitle="Análisis que dejaron las personas que eliminaron su cuenta, sin nombre ni correo." />
       <section className="card">
         <div className="filtros-solicitudes">
           <button className="button button--primary" disabled={descargando || total === 0} onClick={() => void descargar()}>

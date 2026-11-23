@@ -17,6 +17,7 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ✅ Listo | POST | `/api/auth/login` | JSON `LoginEntrada` | `200` `TokenSalida` | `401` credenciales incorrectas · `403` cuenta desactivada · `429` bloqueado por intentos · `422` | RF-02, RNF-12 |
 | ✅ Listo | GET | `/api/auth/google/config` | — | `200` `{client_id}` (null si está apagado) | — | Acceso con Google |
 | ✅ Listo | POST | `/api/auth/google` | JSON `{credencial}` (ID token de Google) | `200` `TokenSalida` | `401` token inválido · `403` correo sin verificar o cuenta desactivada · `503` sin configurar · `422` | Acceso con Google |
+| ✅ Listo | GET | `/api/admin/resumen` | — (administrador) | `200` `{pendientes}` | `401` · `403` | Administración (contador) |
 | ✅ Listo | GET | `/api/admin/solicitudes?estado=` | — (administrador) | `200` lista de cuentas | `401` · `403` no es administrador · `422` | Solicitudes |
 | ✅ Listo | POST | `/api/admin/usuarios/{id}/aprobar` | — (administrador) | `200` cuenta | `401` · `403` · `404` | Solicitudes |
 | ✅ Listo | POST | `/api/admin/usuarios/{id}/rechazar` | — (administrador) | `200` cuenta | `401` · `403` · `404` · `409` administrador | Solicitudes |

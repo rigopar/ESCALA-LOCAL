@@ -22,7 +22,7 @@ from correo import enviar_correo
 from database import get_db
 from exportacion import MIME_XLSX, ZONA, FilaExportacion, generar_libro
 from models import Analisis, Usuario
-from schemas import AnalisisArchivo, ArchivoSalida, Error, SolicitudSalida
+from schemas import AnalisisArchivo, ArchivoSalida, Error, ResumenAdmin, SolicitudSalida
 from seguridad import cifrar_contrasena, requiere_administrador
 
 log = logging.getLogger("escala.administracion")
@@ -89,6 +89,19 @@ def _avisar_decision(tareas: BackgroundTasks, usuario: Usuario, aprobada: bool) 
             "<p>Tu solicitud de cuenta no fue aprobada. Si crees que es un error, escribe al equipo de soporte de Escala.</p>"
         )
     tareas.add_task(enviar_correo, usuario.correo, asunto, texto, html)
+
+
+@router.get(
+    "/resumen",
+    response_model=ResumenAdmin,
+    summary="Contador de solicitudes pendientes (administrador)",
+    responses={401: {"model": Error}, 403: {"model": Error}},
+)
+def resumen(_admin: Usuario = Depends(requiere_administrador), db: Session = Depends(get_db)):
+    pendientes = db.scalar(
+        select(func.count()).select_from(Usuario).where(Usuario.estado == "pendiente")
+    ) or 0
+    return ResumenAdmin(pendientes=pendientes)
 
 
 @router.get(

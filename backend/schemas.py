@@ -260,3 +260,7 @@ class ArchivoSalida(BaseModel):
     total: int
     pagina: int
     elementos: list[AnalisisArchivo]
+
+
+class ResumenAdmin(BaseModel):
+    pendientes: int = Field(description="Solicitudes de cuenta que esperan decisión")

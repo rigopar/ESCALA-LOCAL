@@ -183,3 +183,12 @@ def test_excel_del_archivo_y_permisos(api, monkeypatch):
     _crear_usuario_con_analisis(motor, "otro@ej.com", 0)
     t = c.post("/api/auth/login", json={"correo": "otro@ej.com", "contrasena": CLAVE}).json()["access_token"]
     assert c.get("/api/admin/archivo", headers={"Authorization": f"Bearer {t}"}).status_code == 403
+
+
+def test_resumen_cuenta_las_pendientes(api):
+    c, motor, _ = api
+    h = _login_admin(c)
+    assert c.get("/api/admin/resumen", headers=h).json() == {"pendientes": 0}
+    c.post("/api/auth/google", json={"credencial": _token()})
+    assert c.get("/api/admin/resumen", headers=h).json() == {"pendientes": 1}
+    assert c.get("/api/admin/resumen").status_code == 401

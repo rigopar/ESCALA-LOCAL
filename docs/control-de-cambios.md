@@ -42,6 +42,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-035 | 2026-11-19 | Equipo | Omar con Claude | Pendiente | En rama `feature/login-google` · sin cambios en la base de datos |
 | CC-036 | 2026-11-19 | Equipo | Omar con Claude | Pendiente | Aprobación de cuentas por un administrador · requiere migración SQL |
 | CC-037 | 2026-11-20 | Equipo | Omar con Claude | Pendiente | Archivo del laboratorio, revocar acceso y fondo de acceso · sin cambios en la base de datos |
+| CC-038 | 2026-11-23 | Equipo | Omar con Claude | Pendiente | Panel único de Administración con contador · sin cambios en la base de datos |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -632,3 +633,9 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **API:** `conservar_analisis` en `POST /api/perfil/eliminar`; `GET /api/admin/archivo` y `/api/admin/archivo/excel`.
 **Verificación:** 183 pruebas del backend (3 nuevas); build del frontend sin errores.
 **Pendiente:** aviso de privacidad actualizado; foto del plantel; decidir con la docente quién ve el archivo y si se mezcla con historiales (por ahora no).
+
+## CC-038 · Panel único de Administración con contador de pendientes
+**Qué cambia:** los ítems Solicitudes y Archivo del menú se reemplazan por una sección separada "ADMINISTRACIÓN" con una sola entrada y pestañas (Solicitudes · Archivo). Una burbuja muestra cuántas solicitudes esperan decisión; en el celular aparece como "Admin" en la barra inferior.
+**API:** `GET /api/admin/resumen` (solo administrador).
+**Base de datos:** sin cambios.
+**Verificación:** 197 pruebas del backend (1 nueva); build del frontend sin errores.

@@ -787,3 +787,14 @@ label.button { cursor: pointer; }
 .app-shell--auth .institutional-header img { padding: 8px 14px; border-radius: 12px; background: rgba(255, 255, 255, .92); box-shadow: 0 6px 22px rgba(0, 0, 0, .18); }
 .app-shell--auth .auth-card { background: rgba(255, 255, 255, .96); box-shadow: 0 24px 60px rgba(0, 0, 0, .28); }
 .institutional-footer--acceso .credits, .institutional-footer--acceso .footer-institucion { padding: 6px 14px; border-radius: 10px; background: rgba(255, 255, 255, .9); }
+
+/* Administración: sección separada del menú, contador de pendientes y pestañas */
+.insignia { display: inline-grid; min-width: 20px; height: 20px; margin-left: 8px; padding: 0 6px; place-items: center; border-radius: 10px; background: #d9534f; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; }
+.sidebar-admin { margin-top: 20px; padding-top: 4px; border-top: 1px solid #ffffff1f; }
+.sidebar-caption--admin { margin: 14px 6px 8px; }
+.sidebar-nav .insignia--lateral { margin-left: auto; width: auto; color: #fff; font-size: 11px; }
+.mobile-nav button { position: relative; }
+.insignia--movil { position: absolute; top: 2px; right: 6px; margin: 0; min-width: 16px; height: 16px; font-size: 10px; }
+.admin-pestanas { display: flex; gap: 6px; margin: 0 0 14px; border-bottom: 1px solid #dbe5de; }
+.admin-pestanas button { padding: 10px 16px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: #5b6b62; font-size: 14px; font-weight: 650; }
+.admin-pestanas button.active { border-bottom-color: var(--green-700, #245a43); color: var(--green-900, #123b2e); }

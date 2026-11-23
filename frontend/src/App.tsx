@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent } from 'react'
 import {
   iniciarSesionTelegram, reenviarVerificacion, restablecerContrasena,
   restablecerContrasenaTelegram, solicitarCodigoLoginTelegram,
@@ -14,8 +14,7 @@ import {
 import { Avatar, CampoAcceso, InputContrasena, PageHeading, RequisitosContrasena } from './componentes/Comunes'
 import { BotonGoogle } from './componentes/BotonGoogle'
 import { Perfil } from './perfil/Perfil'
-import { Solicitudes } from './admin/Solicitudes'
-import { Archivo } from './admin/Archivo'
+import { Administracion } from './admin/Administracion'
 import logosTec from './assets/logos-tec.png'
 import './App.css'
 
@@ -52,8 +51,7 @@ type Vista =
   | 'nueva-contrasena'
   | 'editor'
   | 'perfil'
-  | 'solicitudes'
-  | 'archivo'
+  | 'administracion'
 
 type VistaAnalisis = {
   porcentaje: number
@@ -454,7 +452,19 @@ function FotoEditable({
 function App() {
   const { estado: estadoSesion, usuario, iniciarSesion, iniciarSesionConGoogle, registrar, cerrarSesion, renovarSesion, peticionConSesion } = useAuth()
   const [fotoPerfil, setFotoPerfil] = useState<string | null>(null)
+  const esAdministrador = usuario?.rol === 'administrador'
+  const [pendientesAdmin, setPendientesAdmin] = useState(0)
+  const actualizarPendientes = useCallback(async () => {
+    if (!esAdministrador) return
+    try {
+      const resumen = await peticionConSesion<{ pendientes: number }>('/api/admin/resumen')
+      setPendientesAdmin(resumen.pendientes)
+    } catch {
+      // el contador es solo un aviso: si falla, no se muestra
+    }
+  }, [esAdministrador, peticionConSesion])
   const [vistaElegida, setVista] = useState<Vista>(TOKEN_RESTABLECER ? 'nueva-contrasena' : TOKEN_VERIFICAR ? 'inicio-sesion' : 'inicio')
+  useEffect(() => { void actualizarPendientes() }, [actualizarPendientes, vistaElegida])
   // Sin sesión solo se pueden ver las pantallas de acceso
   const vista: Vista = estadoSesion === 'anonimo' && !VISTAS_ACCESO.includes(vistaElegida)
     ? 'inicio-sesion'
@@ -1842,13 +1852,16 @@ function App() {
             <button className={vista === 'historial' || vista === 'detalle' || vista === 'exportacion' ? 'active' : ''} onClick={() => irA('historial')}><span aria-hidden="true">▤</span>Historial</button>
             <button className={vista === 'estadisticas' ? 'active' : ''} onClick={() => irA('estadisticas')}><span aria-hidden="true">▥</span>Estadísticas</button>
             <button className={vista === 'tratamientos' ? 'active' : ''} onClick={abrirTratamientos}><span aria-hidden="true">≋</span>Tratamientos</button>
-            {usuario?.rol === 'administrador' && (
-              <button className={vista === 'solicitudes' ? 'active' : ''} onClick={() => irA('solicitudes')}><span aria-hidden="true">✓</span>Solicitudes</button>
-            )}
-            {usuario?.rol === 'administrador' && (
-              <button className={vista === 'archivo' ? 'active' : ''} onClick={() => irA('archivo')}><span aria-hidden="true">▣</span>Archivo</button>
-            )}
           </nav>
+          {esAdministrador && (
+            <nav className="sidebar-nav sidebar-admin" aria-label="Administración">
+              <p className="sidebar-caption sidebar-caption--admin">ADMINISTRACIÓN</p>
+              <button className={vista === 'administracion' ? 'active' : ''} onClick={() => irA('administracion')}>
+                <span aria-hidden="true">✓</span>Administración
+                {pendientesAdmin > 0 && <span className="insignia insignia--lateral" aria-label={`${pendientesAdmin} solicitudes pendientes`}>{pendientesAdmin}</span>}
+              </button>
+            </nav>
+          )}
           <div className="sidebar-profile">
             <button className={`sidebar-profile__link${vista === 'perfil' ? ' active' : ''}`} onClick={() => irA('perfil')} title="Ver perfil">
               <Avatar nombre={usuario?.nombre ?? ''} foto={fotoPerfil} />
@@ -2989,8 +3002,7 @@ function App() {
         </>
       )}
 
-      {vista === 'solicitudes' && usuario?.rol === 'administrador' && <Solicitudes />}
-      {vista === 'archivo' && usuario?.rol === 'administrador' && <Archivo />}
+      {vista === 'administracion' && esAdministrador && <Administracion pendientes={pendientesAdmin} alCambiar={() => void actualizarPendientes()} />}
 
       {vista === 'perfil' && (
         <Perfil
@@ -3022,6 +3034,11 @@ function App() {
           <button className={vista === 'historial' || vista === 'detalle' || vista === 'guardado' ? 'active' : ''} onClick={() => irA('historial')}><span aria-hidden="true">▤</span>Historial</button>
           <button className={vista === 'estadisticas' ? 'active' : ''} onClick={() => irA('estadisticas')}><span aria-hidden="true">▥</span>Datos</button>
           <button className={vista === 'tratamientos' ? 'active' : ''} onClick={abrirTratamientos}><span aria-hidden="true">≋</span>Tratam.</button>
+          {esAdministrador && (
+            <button className={vista === 'administracion' ? 'active' : ''} onClick={() => irA('administracion')}>
+              <span aria-hidden="true">✓</span>Admin{pendientesAdmin > 0 && <span className="insignia insignia--movil" aria-hidden="true">{pendientesAdmin}</span>}
+            </button>
+          )}
         </nav>
       )}
     </main>

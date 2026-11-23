@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ErrorApi } from '../api/cliente'
 import { useAuth } from '../auth/contexto'
-import { PageHeading } from '../componentes/Comunes'
 
 type Estado = 'pendiente' | 'aprobada' | 'rechazada'
 type Solicitud = { id: number, nombre: string, correo: string, estado: Estado, rol?: string, verificado: boolean, fecha_registro: string }
@@ -13,7 +12,7 @@ const FILTROS: { valor: Estado, texto: string }[] = [
   { valor: 'rechazada', texto: 'Rechazadas' },
 ]
 
-export function Solicitudes() {
+export function Solicitudes({ alCambiar }: { alCambiar?: () => void }) {
   const { peticionConSesion } = useAuth()
   const [filtro, setFiltro] = useState<Estado>('pendiente')
   const [lista, setLista] = useState<Solicitud[]>([])
@@ -41,6 +40,7 @@ export function Solicitudes() {
     try {
       await peticionConSesion(`/api/admin/usuarios/${id}/${accion}`, { metodo: 'POST' })
       setLista((actual) => actual.filter((s) => s.id !== id))
+      alCambiar?.()
     } catch (e) {
       setError(e instanceof ErrorApi ? e.message : 'No se pudo guardar la decisión.')
     } finally {
@@ -50,7 +50,6 @@ export function Solicitudes() {
 
   return (
     <>
-      <PageHeading title="Solicitudes de cuenta" subtitle="Aprueba o rechaza a las personas que piden acceso a Escala." />
       <section className="card">
         <div className="filtros-solicitudes" role="tablist" aria-label="Estado de la solicitud">
           {FILTROS.map((f) => (
