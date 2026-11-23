@@ -36,6 +36,20 @@ export function iniciarSesion(correo: string, contrasena: string) {
   return peticion<RespuestaLogin>('/api/auth/login', { metodo: 'POST', cuerpo: { correo, contrasena } })
 }
 
+// 202 genérico · el código se envía al Telegram verificado de la cuenta
+export function solicitarCodigoLoginTelegram(correo: string) {
+  return peticion<{ detail: string }>('/api/auth/login-telegram/codigo', {
+    metodo: 'POST', cuerpo: { correo },
+  })
+}
+
+// 200 con token · 401 código inválido o vencido
+export function iniciarSesionTelegram(correo: string, codigo: string) {
+  return peticion<RespuestaLogin>('/api/auth/login-telegram', {
+    metodo: 'POST', cuerpo: { correo, codigo },
+  })
+}
+
 // 200 con el usuario del token · 401 sin token, inválido o vencido
 export function obtenerUsuarioActual(token: string, senal?: AbortSignal) {
   return peticion<Usuario>('/api/auth/yo', { token, senal })
@@ -49,6 +63,20 @@ export function solicitarRecuperacion(correo: string) {
 // 200 contraseña cambiada · 400 enlace inválido, usado o vencido · 422 contraseña inválida
 export function restablecerContrasena(token: string, contrasena: string) {
   return peticion<{ detail: string }>('/api/auth/restablecer', { metodo: 'POST', cuerpo: { token, contrasena } })
+}
+
+// 202 genérico · el código se envía al Telegram verificado de la cuenta
+export function solicitarCodigoRecuperacionTelegram(correo: string) {
+  return peticion<{ detail: string }>('/api/auth/recuperar-telegram/codigo', {
+    metodo: 'POST', cuerpo: { correo },
+  })
+}
+
+// 200 contraseña cambiada · 400 código inválido, usado o vencido
+export function restablecerContrasenaTelegram(correo: string, codigo: string, contrasena: string) {
+  return peticion<{ detail: string }>('/api/auth/restablecer-telegram', {
+    metodo: 'POST', cuerpo: { correo, codigo, contrasena },
+  })
 }
 
 // 200 correo verificado · 400 enlace inválido o vencido

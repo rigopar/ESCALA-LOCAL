@@ -14,12 +14,19 @@ MAX_BYTES_CONTRASENA = 72   # límite de bcrypt
 
 Nombre = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 Correo = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=254)]
+CelularE164 = Annotated[str, StringConstraints(pattern=r"^\+[1-9]\d{7,14}$")]
 
 
 def validar_correo(correo: str) -> str:
     if not PATRON_CORREO.match(correo):
         raise ValueError("No es un correo electrónico válido")
     return correo
+
+
+def normalizar_celular(celular: object) -> object:
+    if isinstance(celular, str):
+        return re.sub(r"[\s().-]", "", celular)
+    return celular
 
 
 def validar_contrasena_nueva(contrasena: str) -> str:
@@ -94,6 +101,8 @@ class UsuarioPublico(BaseModel):
     id: int
     nombre: str
     correo: str
+    celular: str | None = None
+    celular_verificado: bool = Field(description="Si la titularidad del número celular fue verificada")
     rol: str
     activo: bool
     fecha_registro: datetime
@@ -120,6 +129,72 @@ ContrasenaActual = Annotated[str, Field(min_length=1, max_length=200, descriptio
 
 class PerfilEntrada(BaseModel):
     nombre: Nombre = Field(examples=["Ana López"])
+
+
+class CanalCelularEntrada(BaseModel):
+    canal: Literal["telegram"] = "telegram"
+
+
+class TelegramVinculoSalida(BaseModel):
+    detail: str
+    url: str
+    expira_en: int
+
+
+class TelegramEstadoSalida(BaseModel):
+    vinculado: bool
+    verificado: bool
+
+
+class ConfirmarVerificacionTelegramEntrada(BaseModel):
+    challenge_id: int = Field(gt=0)
+    codigo: str = Field(pattern=r"^\d{6}$")
+
+
+class CodigoTelegramEntrada(RecuperarEntrada):
+    codigo: str = Field(pattern=r"^\d{6}$")
+
+
+class RestablecerTelegramEntrada(CodigoTelegramEntrada):
+    contrasena: ContrasenaNueva
+
+    _contrasena = field_validator("contrasena")(validar_contrasena_nueva)
+
+
+class CodigoTelegramSalida(BaseModel):
+    detail: str
+    challenge_id: int
+
+
+class EnviarVerificacionCelularEntrada(CanalCelularEntrada):
+    celular: CelularE164 = Field(examples=["+523111234567"])
+
+    _celular = field_validator("celular", mode="before")(normalizar_celular)
+
+
+class ConfirmarVerificacionCelularEntrada(BaseModel):
+    challenge_id: int = Field(gt=0)
+    codigo: str = Field(pattern=r"^\d{6}$")
+
+
+class RecuperarCelularEntrada(CanalCelularEntrada):
+    celular: CelularE164 = Field(examples=["+523111234567"])
+
+    _celular = field_validator("celular", mode="before")(normalizar_celular)
+
+
+class RestablecerCelularEntrada(BaseModel):
+    celular: CelularE164 = Field(examples=["+523111234567"])
+    codigo: str = Field(pattern=r"^\d{6}$")
+    contrasena: ContrasenaNueva
+
+    _celular = field_validator("celular", mode="before")(normalizar_celular)
+    _contrasena = field_validator("contrasena")(validar_contrasena_nueva)
+
+
+class CodigoCelularSalida(BaseModel):
+    detail: str
+    challenge_id: int
 
 
 class CambioCorreoEntrada(BaseModel):

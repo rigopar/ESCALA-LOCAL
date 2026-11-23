@@ -20,6 +20,7 @@ import analisis
 import exportacion
 import perfil
 import tratamientos
+import telegram_webhook
 from clasificacion import clasificar_grado, clasificar_nivel
 from database import estado_bd
 from yolo_onnx import Deteccion, ModeloYoloOnnx
@@ -32,6 +33,7 @@ app.include_router(analisis.router)
 app.include_router(tratamientos.router)
 app.include_router(exportacion.router)
 app.include_router(perfil.router)
+app.include_router(telegram_webhook.router)
 app.add_exception_handler(RequestValidationError, manejar_validacion)
 
 # Orígenes permitidos (RIE-17). Por defecto se acepta cualquiera, que es lo que

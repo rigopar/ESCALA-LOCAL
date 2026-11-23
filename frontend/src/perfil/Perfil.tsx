@@ -1,7 +1,7 @@
 // Pantalla "Mi perfil": foto, nombre, correo, contraseña y eliminación de la cuenta.
 // Cada sección es un formulario independiente con sus propios errores y avisos,
 // así un error al cambiar la contraseña no borra lo que se escribió en otra sección.
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import type { RespuestaLogin, Usuario } from '../api/auth'
 import { ErrorApi } from '../api/cliente'
 import { useAuth } from '../auth/contexto'
@@ -64,6 +64,8 @@ export function Perfil({ foto, onFoto, totalAnalisis, onCuentaEliminada }: {
         </div>
         <div className="profile-stack">
           <SeccionCorreo usuario={usuario} peticion={peticionConSesion} onActualizado={actualizarUsuario} />
+          <SeccionTelegram peticion={peticionConSesion} />
+          <SeccionVerificacionTelegram peticion={peticionConSesion} />
           <SeccionEliminar totalAnalisis={totalAnalisis} peticion={peticionConSesion} onEliminada={onCuentaEliminada} />
         </div>
       </div>
@@ -72,6 +74,7 @@ export function Perfil({ foto, onFoto, totalAnalisis, onCuentaEliminada }: {
 }
 
 type Peticion = ReturnType<typeof useAuth>['peticionConSesion']
+type EstadoTelegram = { vinculado: boolean, verificado: boolean }
 
 function SeccionFoto({ usuario, foto, onFoto, peticion }: {
   usuario: Usuario
@@ -243,6 +246,179 @@ function SeccionCorreo({ usuario, peticion, onActualizado }: {
           {estado.enviando ? 'Guardando…' : 'Cambiar correo'}
         </button>
       </form>
+    </section>
+  )
+}
+
+function SeccionTelegram({ peticion }: { peticion: Peticion }) {
+  const [estadoTelegram, setEstadoTelegram] = useState<EstadoTelegram | null>(null)
+  const [url, setUrl] = useState('')
+  const [estado, setEstado] = useState<Estado>(ESTADO_INICIAL)
+
+  const consultar = async () => {
+    setEstado({ ...ESTADO_INICIAL, enviando: true })
+    try {
+      const respuesta = await peticion<EstadoTelegram>('/api/perfil/telegram')
+      setEstadoTelegram(respuesta)
+      setUrl('')
+      setEstado({
+        ...ESTADO_INICIAL,
+        aviso: respuesta.vinculado ? 'Telegram está vinculado a tu cuenta.' : 'Telegram aún no está vinculado.',
+      })
+    } catch (error) {
+      setEstado({ ...ESTADO_INICIAL, ...erroresDelServidor(error) })
+    }
+  }
+
+  useEffect(() => {
+    let activo = true
+    peticion<EstadoTelegram>('/api/perfil/telegram')
+      .then((respuesta) => { if (activo) setEstadoTelegram(respuesta) })
+      .catch((error: unknown) => {
+        if (activo) setEstado({ ...ESTADO_INICIAL, ...erroresDelServidor(error) })
+      })
+    return () => { activo = false }
+  }, [peticion])
+
+  const crearEnlace = async () => {
+    setEstado({ ...ESTADO_INICIAL, enviando: true })
+    try {
+      const respuesta = await peticion<{ url: string, detail: string }>('/api/perfil/telegram/vinculo', { metodo: 'POST' })
+      setUrl(respuesta.url)
+      setEstado({ ...ESTADO_INICIAL, aviso: respuesta.detail })
+    } catch (error) {
+      setEstado({ ...ESTADO_INICIAL, ...erroresDelServidor(error) })
+    }
+  }
+
+  return (
+    <section className="card profile-card">
+      <h2>Telegram</h2>
+      <p>
+        {estadoTelegram === null
+          ? 'Consultando el estado…'
+          : estadoTelegram.vinculado
+            ? estadoTelegram.verificado ? 'Vinculado y verificado' : 'Vinculado; falta verificar'
+            : 'Cuenta no vinculada'}
+      </p>
+      <Avisos estado={estado} />
+      {url ? (
+        <a className="button button--primary" href={url} target="_blank" rel="noopener noreferrer">Abrir bot de Telegram</a>
+      ) : (
+        <button className="button button--primary" type="button" disabled={estado.enviando} onClick={() => void crearEnlace()}>
+          {estado.enviando ? 'Preparando enlace…' : estadoTelegram?.vinculado ? 'Vincular otro Telegram' : 'Vincular Telegram'}
+        </button>
+      )}
+      <button className="button button--secondary" type="button" disabled={estado.enviando} onClick={() => void consultar()}>
+        Ya inicié el bot; revisar vínculo
+      </button>
+      <small>El enlace dura 10 minutos. Abre el bot y pulsa Iniciar para completar la vinculación.</small>
+    </section>
+  )
+}
+
+function SeccionVerificacionTelegram({ peticion }: { peticion: Peticion }) {
+  const [estadoTelegram, setEstadoTelegram] = useState<EstadoTelegram | null>(null)
+  const [challengeId, setChallengeId] = useState<number | null>(null)
+  const [codigo, setCodigo] = useState('')
+  const [estado, setEstado] = useState<Estado>(ESTADO_INICIAL)
+
+  useEffect(() => {
+    let activo = true
+    peticion<EstadoTelegram>('/api/perfil/telegram')
+      .then((respuesta) => { if (activo) setEstadoTelegram(respuesta) })
+      .catch((error: unknown) => {
+        if (activo) setEstado({ ...ESTADO_INICIAL, ...erroresDelServidor(error) })
+      })
+    return () => { activo = false }
+  }, [peticion])
+
+  const actualizarEstado = async () => {
+    setEstado((actual) => ({ ...actual, enviando: true, error: '' }))
+    try {
+      setEstadoTelegram(await peticion<EstadoTelegram>('/api/perfil/telegram'))
+      setEstado(ESTADO_INICIAL)
+    } catch (error) {
+      setEstado({ ...ESTADO_INICIAL, ...erroresDelServidor(error) })
+    }
+  }
+
+  const enviarCodigo = async () => {
+    setEstado({ ...ESTADO_INICIAL, enviando: true })
+    try {
+      const respuesta = await peticion<{ detail: string, challenge_id: number }>('/api/perfil/telegram/verificaciones', {
+        metodo: 'POST',
+      })
+      setChallengeId(respuesta.challenge_id)
+      setCodigo('')
+      setEstado({ ...ESTADO_INICIAL, aviso: respuesta.detail })
+    } catch (error) {
+      setEstado({ ...ESTADO_INICIAL, ...erroresDelServidor(error) })
+    }
+  }
+
+  const confirmar = async (evento: FormEvent<HTMLFormElement>) => {
+    evento.preventDefault()
+    if (challengeId === null || !/^\d{6}$/.test(codigo)) {
+      setEstado({ ...ESTADO_INICIAL, errores: { codigo: 'Escribe el código de 6 dígitos.' } })
+      return
+    }
+    setEstado({ ...ESTADO_INICIAL, enviando: true })
+    try {
+      const actualizado = await peticion<EstadoTelegram>('/api/perfil/telegram/verificaciones/confirmar', {
+        metodo: 'POST', cuerpo: { challenge_id: challengeId, codigo },
+      })
+      setEstadoTelegram(actualizado)
+      setChallengeId(null)
+      setCodigo('')
+      setEstado({ ...ESTADO_INICIAL, aviso: 'Tu cuenta de Telegram quedó verificada.' })
+    } catch (error) {
+      setEstado({ ...ESTADO_INICIAL, ...erroresDelServidor(error) })
+    }
+  }
+
+  return (
+    <section className="card profile-card">
+      <h2>Verificar cuenta</h2>
+      <p className="helper-text">
+        Esta verificación confirma el acceso a tu Telegram vinculado. La verificación del correo electrónico se mantiene por separado.
+      </p>
+      <Avisos estado={estado} />
+      {estadoTelegram?.verificado ? (
+        <p className="profile-card__actual">Cuenta de Telegram verificada.</p>
+      ) : challengeId !== null ? (
+        <form onSubmit={(evento) => void confirmar(evento)} noValidate>
+          <CampoAcceso etiqueta="Código de Telegram" error={estado.errores.codigo}>
+            <input
+              name="codigo"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={codigo}
+              onChange={(evento) => setCodigo(evento.target.value.replace(/\D/g, '').slice(0, 6))}
+            />
+          </CampoAcceso>
+          <button className="button button--primary" type="submit" disabled={estado.enviando || codigo.length !== 6}>
+            {estado.enviando ? 'Verificando…' : 'Confirmar código'}
+          </button>
+          <button className="button button--secondary" type="button" disabled={estado.enviando} onClick={() => void enviarCodigo()}>
+            Reenviar código
+          </button>
+        </form>
+      ) : (
+        <button
+          className="button button--primary"
+          type="button"
+          disabled={estado.enviando || !estadoTelegram?.vinculado}
+          onClick={() => void enviarCodigo()}
+        >
+          {estado.enviando ? 'Enviando…' : 'Enviar código de verificación'}
+        </button>
+      )}
+      {!estadoTelegram?.vinculado && <small>Primero vincula tu cuenta de Telegram.</small>}
+      <button className="button button--secondary" type="button" disabled={estado.enviando} onClick={() => void actualizarEstado()}>
+        Actualizar estado de Telegram
+      </button>
     </section>
   )
 }
