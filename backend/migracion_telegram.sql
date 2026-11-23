@@ -20,3 +20,6 @@ CREATE TABLE IF NOT EXISTS verificaciones_telegram (
 
 CREATE INDEX IF NOT EXISTS ix_verificaciones_telegram_usuario_proposito_fecha
     ON verificaciones_telegram (usuario_id, proposito, fecha_creacion);
+
+-- Igual que las demás tablas: sin acceso desde la API pública de Supabase (solo el backend entra).
+ALTER TABLE verificaciones_telegram ENABLE ROW LEVEL SECURITY;
