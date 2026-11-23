@@ -44,11 +44,12 @@ function Avisos({ estado }: { estado: Estado }) {
   )
 }
 
-export function Perfil({ foto, onFoto, totalAnalisis, onCuentaEliminada }: {
+export function Perfil({ foto, onFoto, totalAnalisis, onCuentaEliminada, onSalir }: {
   foto: string | null
   onFoto: (url: string | null) => void
   totalAnalisis: number
   onCuentaEliminada: () => void
+  onSalir: () => void
 }) {
   const { usuario, peticionConSesion, actualizarUsuario, renovarSesion } = useAuth()
   if (!usuario) return null
@@ -69,6 +70,7 @@ export function Perfil({ foto, onFoto, totalAnalisis, onCuentaEliminada }: {
           <SeccionEliminar totalAnalisis={totalAnalisis} peticion={peticionConSesion} onEliminada={onCuentaEliminada} />
         </div>
       </div>
+      <button className="button button--secondary perfil-salir-movil" type="button" onClick={onSalir}>Cerrar sesión</button>
     </>
   )
 }

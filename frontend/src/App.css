@@ -798,3 +798,10 @@ label.button { cursor: pointer; }
 .admin-pestanas { display: flex; gap: 6px; margin: 0 0 14px; border-bottom: 1px solid #dbe5de; }
 .admin-pestanas button { padding: 10px 16px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: #5b6b62; font-size: 14px; font-weight: 650; }
 .admin-pestanas button.active { border-bottom-color: var(--green-700, #245a43); color: var(--green-900, #123b2e); }
+
+/* En el celular el menú lateral no existe: perfil y cierre de sesión se alcanzan desde aquí */
+.perfil-movil { display: grid; width: 40px; height: 40px; flex: 0 0 auto; margin-left: auto; padding: 0; place-items: center; border: 0; border-radius: 50%; background: transparent; }
+.perfil-salir-movil { width: 100%; margin: 16px 0 24px; }
+@media (min-width: 900px) {
+  .perfil-movil, .perfil-salir-movil { display: none; }
+}

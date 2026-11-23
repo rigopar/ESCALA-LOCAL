@@ -1888,6 +1888,9 @@ function App() {
             <div className="topbar-institutional">
               <img src={logosTec} alt="Tecnológico Nacional de México · Instituto Tecnológico de Tepic" width="798" height="202" />
             </div>
+            <button className="perfil-movil" onClick={() => irA('perfil')} aria-label="Mi perfil" title="Mi perfil">
+              <Avatar nombre={usuario?.nombre ?? ''} foto={fotoPerfil} />
+            </button>
           </header>
         )}
         {!esAcceso && (
@@ -3011,6 +3014,7 @@ function App() {
           onFoto={setFotoPerfil}
           totalAnalisis={registros.filter((registro) => registro.serverId).length}
           onCuentaEliminada={cuentaEliminada}
+          onSalir={salir}
         />
       )}
       </div>
