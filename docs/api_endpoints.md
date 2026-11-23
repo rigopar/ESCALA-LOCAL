@@ -24,7 +24,6 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ✅ Listo | GET | `/api/admin/archivo/excel` | — (administrador) | `200` .xlsx | `401` · `403` | Archivo |
 | ✅ Listo | POST | `/api/auth/login-telegram/codigo` | JSON `{correo}` | `202` respuesta genérica; requiere correo confirmado y Telegram vinculado/verificado, y envía el código | `422` · `503` configuración | RF-02 |
 | ✅ Listo | POST | `/api/auth/login-telegram` | JSON `{correo, codigo}` | `200` `TokenSalida`; requiere correo confirmado y Telegram vinculado/verificado; el código se consume una vez | `401` código inválido/vencido · `422` · `503` configuración | RF-02 |
-| ✅ Listo | POST | `/api/auth/login/facebook` | JSON `{access_token, contrasena?}`; contraseña solo para vincular una cuenta existente | `200` `TokenSalida` | `401` token/contraseña inválidos · `403` cuenta no habilitada · `409` vinculación requerida · `502` proveedor · `503` configuración | RF-02 |
 | ✅ Listo | GET | `/api/auth/yo` 🔒 | — | `200` `UsuarioPublico` | `401` sin token, token inválido, expirado o emitido antes de cambiar la contraseña | RF-02 |
 | ✅ Listo | POST | `/api/auth/recuperar` | JSON `{correo}` | `202` `{detail}` (misma respuesta exista o no la cuenta) | `422` correo inválido | RF-03 |
 | ✅ Listo | POST | `/api/auth/restablecer` | JSON `{token, contrasena}` | `200` `{detail}` | `400` enlace inválido, usado o vencido · `422` contraseña inválida | RF-03 |

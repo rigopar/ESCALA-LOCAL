@@ -44,7 +44,6 @@ desde la carpeta del proyecto, y los cambios solo se aplican después de un nuev
 |---|---|---|
 | `DATABASE_URL` | Sí | Cadena de Supabase (*Connect*). En Vercel conviene la del *Transaction pooler* (puerto 6543). Si la contraseña tiene símbolos se codifican: `@` → `%40`, `#` → `%23`, `/` → `%2F`, `:` → `%3A`. |
 | `JWT_SECRETO` | Sí | Cadena aleatoria de al menos 32 caracteres, distinta a la de local: `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
-| `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `FACEBOOK_GRAPH_VERSION` | Para Facebook Login | El secreto solo va en el backend. La versión debe coincidir con `VITE_FACEBOOK_GRAPH_VERSION`; default `v27.0`. |
 | `FRONTEND_URL` | Sí | URL del frontend, sin diagonal al final. El enlace del correo de recuperación apunta aquí. |
 | `GOOGLE_CLIENT_ID` | No | Client ID de OAuth de Google (público). Si está vacío, el botón "Continuar con Google" no aparece. |
 | `ESCALA_REQUIERE_APROBACION` | No | `true` para que las cuentas nuevas esperen aprobación de un administrador (antes ejecutar `migracion_aprobacion_cuentas.sql`). |
@@ -62,17 +61,12 @@ desde la carpeta del proyecto, y los cambios solo se aplican después de un nuev
 | Variable | Obligatoria | Valor |
 |---|---|---|
 | `VITE_API_URL` | Sí | URL de la API, sin diagonal al final. Se integra al compilar. |
-| `VITE_FACEBOOK_APP_ID`, `VITE_FACEBOOK_GRAPH_VERSION` | Para Facebook Login | El App ID es público; no pongas el App Secret en el frontend. |
 
 Antes del primer despliegue con base de datos, las tablas deben existir en Supabase (`backend/schema.sql`
 o `python backend/crear_tablas.py` con `DATABASE_URL` apuntando a Supabase). Para guardar análisis también hay que
 ejecutar una vez `backend/storage_analysis.sql` en el SQL Editor de Supabase y crear el bucket privado de Storage.
 Las columnas heredadas de celular siguen en el modelo/API solo por compatibilidad;
 en bases existentes, ejecuta `backend/migracion_celular.sql` en Supabase antes de desplegar.
-Para una base existente que habilite Facebook Login, ejecuta también
-`backend/migracion_login_facebook.sql`. En Meta Developers configura Facebook Login,
-el dominio del frontend y el permiso `email`; en modo desarrollo solo podrán entrar
-cuentas agregadas como administradores, desarrolladores o testers de la app.
 Para una base existente que habilite Telegram, ejecuta `backend/migracion_telegram.sql`;
 añade el estado de verificación y la tabla de códigos OTP para Telegram.
 Configura las tres variables de Telegram, despliega la API en HTTPS y desde `backend`
