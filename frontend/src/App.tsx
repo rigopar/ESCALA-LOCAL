@@ -15,9 +15,8 @@ import { Avatar, CampoAcceso, InputContrasena, PageHeading, RequisitosContrasena
 import { Perfil } from './perfil/Perfil'
 import logosTec from './assets/logos-tec.png'
 import './App.css'
-
+import { CanceladoPorUsuario, cargarGoogle, descargarFotoDrive, elegirFotosDrive } from './google/drive'
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
-
 type Fruto = 'jitomate' | 'aguacate'
 type Tejido = 'exterior' | 'cascara' | 'pulpa'
 type Nivel = 'sano' | 'leve' | 'moderado' | 'severo'
@@ -661,6 +660,16 @@ function App() {
     }
   }, [ayudaAbierta])
 
+  // Se precargan los scripts de Google al entrar a la captura para que, al pulsar
+  // "Importar desde Google Drive", la ventana de permiso se abra sin demora
+  // (si tarda, el navegador puede bloquearla como ventana emergente).
+  useEffect(() => {
+    if (vista !== 'captura') return
+    cargarGoogle().catch(() => {
+      // Sin internet no pasa nada: se vuelve a intentar al pulsar el botón.
+    })
+  }, [vista])
+
   useEffect(() => {
     if (vista !== 'editor' || !resultado || !canvasEditor.current) return
     let cancelado = false
@@ -809,10 +818,34 @@ function App() {
     setVista('captura')
   }
 
+
+    const importarDesdeDrive = async (agregar = false) => {
+    let descargadas: File[] = []
+    try {
+      const faltan = agregar ? cantidadFotos - archivos.length : cantidadFotos
+      const fotos = await elegirFotosDrive(faltan)
+      if (!fotos.length) return // el usuario canceló
+      setCargando(true)
+      descargadas = await Promise.all(fotos.map(descargarFotoDrive))
+    } catch (error) {
+      if (error instanceof CanceladoPorUsuario) return // cerró la ventana de Google: no es un error
+      setMensajeError(error instanceof Error ? error.message : 'No se pudo importar desde Google Drive.')
+      setVista('imagen-invalida')
+      return
+    } finally {
+      setCargando(false)
+    }
+    await procesarArchivos(descargadas, agregar)
+  }
   // `reemplazar` es la posición de la foto que se sustituye; sin él, se agrega o se reemplaza todo el conjunto.
-  const elegirArchivo = async (event: ChangeEvent<HTMLInputElement>, agregar = false, reemplazar?: number) => {
-    const seleccionInicial = Array.from(event.target.files ?? []).slice(0, reemplazar === undefined ? undefined : 1)
+    const elegirArchivo = async (event: ChangeEvent<HTMLInputElement>, agregar = false, reemplazar?: number) => {
+    const elegidos = Array.from(event.target.files ?? [])
     event.target.value = ''
+    await procesarArchivos(elegidos, agregar, reemplazar)
+  }
+
+  const procesarArchivos = async (elegidos: File[], agregar = false, reemplazar?: number) => {
+    const seleccionInicial = elegidos.slice(0, reemplazar === undefined ? undefined : 1)
     if (!seleccionInicial.length) return
     const formatosPermitidos = ['image/jpeg', 'image/png', 'image/webp']
     const invalido = seleccionInicial.find((file) => file.size > 10 * 1024 * 1024 || !(formatosPermitidos.includes(file.type) || esHeif(file)))
@@ -2253,9 +2286,17 @@ function App() {
                       <input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={(event) => void elegirArchivo(event, true)} />
                     </label>
                   )}
+                  <button
+                    type="button"
+                    className="button button--secondary"
+                    disabled={cargando}
+                    onClick={() => void importarDesdeDrive(archivos.length > 0)}
+                  >
+                    {archivos.length === 0 ? 'Importar desde Google Drive' : 'Importar siguiente vista desde Drive'}
+                  </button>
                 </>
               )}
-              {avisoAnalisis && <div className="notice notice--warning" role="status">{avisoAnalisis}</div>}
+              {avisoAnalisis &&<div className="notice notice--warning" role="status">{avisoAnalisis}</div>}
               {mensajeError && <div className="notice notice--error" role="alert">{mensajeError}</div>}
             </section>
             <div className="capture-side">
@@ -2899,6 +2940,7 @@ function App() {
             <p>Selecciona una imagen JPG, PNG, WEBP o HEIF de hasta 10 MB. Comprueba que el archivo pueda abrirse y que el fruto sea visible.</p>
             <label className="button button--primary">Capturar fotografía<input hidden type="file" accept="image/*" capture="environment" onChange={elegirArchivo} /></label>
             <label className="button button--secondary">Importar otra imagen<input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={elegirArchivo} /></label>
+            <button type="button" className="button button--secondary" disabled={cargando} onClick={() => void importarDesdeDrive()}>Importar otra imagen desde Google Drive</button>
             <button className="button button--secondary" onClick={() => irA('captura')}>Cancelar</button>
           </section>
         </>
