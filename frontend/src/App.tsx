@@ -129,6 +129,11 @@ type Tratamiento = { id: number; nombre: string; usos?: number }
 
 // Pantallas del flujo de un análisis: si se sale de ellas a medias, se puede volver sin perder nada
 const VISTAS_ANALISIS: Vista[] = ['captura', 'revision', 'resultado', 'editor']
+// Pantallas a las que se puede ir mientras se edita un registro sin abandonar la edición
+const VISTAS_EDICION: Vista[] = [
+  ...VISTAS_ANALISIS, 'procesando', 'tratamientos', 'camara-denegada', 'imagen-invalida',
+  'poca-luz', 'encuadre-incompleto', 'conexion-perdida', 'error-analisis',
+]
 
 function etiquetaDe(registro: Registro) {
   return registro.etiqueta?.trim() || 'Sin etiqueta'
@@ -1190,6 +1195,20 @@ function App() {
   const hayAnalisisEnCurso = archivos.length > 0 || resultado !== null || registroEnEdicion !== null
     || Boolean(etiqueta.trim() || comentarioTratamiento.trim() || tratamientoId || temperaturaC || diasAlmacenamiento)
 
+  // Si hay un análisis a medias (o se está procesando/guardando), el navegador pide confirmación
+  // antes de recargar, cerrar la pestaña o salir a otra página.
+  const proteccionSalida = estadoSesion !== 'anonimo' && (hayAnalisisEnCurso || vista === 'procesando' || cargando)
+  useEffect(() => {
+    if (!proteccionSalida) return
+    const avisar = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      // Necesario para Chrome/Edge antiguos y Safari
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', avisar)
+    return () => window.removeEventListener('beforeunload', avisar)
+  }, [proteccionSalida])
+
   // Botones de navegación "Nuevo análisis": si hay uno a medias, regresa a él en lugar de borrarlo
   const abrirAnalisis = () => {
     if (!hayAnalisisEnCurso) {
@@ -1290,7 +1309,8 @@ function App() {
   const repetirCaptura = () => {
     if (registroEnEdicion) {
       setRegistroSeleccionado(registroEnEdicion)
-      setRegistroEnEdicion(null)
+      // Se abandona la edición: se limpian fotos y resultado para no dejar un "análisis en curso"
+      vaciarFormularioAnalisis()
       setVista('detalle')
       return
     }
@@ -1624,7 +1644,13 @@ function App() {
   }
 
   const irA = (destino: Vista) => {
-    if (VISTAS_ANALISIS.includes(vista)) setUltimaVistaAnalisis(vista)
+    // Salir de la edición de un registro guardado la descarta; si no, el menú seguiría
+    // mostrando "Continuar análisis" con los datos de ese registro.
+    if (registroEnEdicion && !VISTAS_EDICION.includes(destino)) {
+      vaciarFormularioAnalisis()
+    } else if (VISTAS_ANALISIS.includes(vista)) {
+      setUltimaVistaAnalisis(vista)
+    }
     if (destino !== 'recuperar-acceso') {
       setCodigoRecuperacionTelegramEnviado(false)
       setMetodoRecuperacion('correo')
@@ -1941,11 +1967,6 @@ function App() {
           <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
           <p className="eyebrow">LABORATORIO / ESCALA</p>
           <PageHeading title="Inicia sesión" subtitle="Accede a tu laboratorio para continuar." />
-          <div className="auth-switch">
-            <button className="text-button" type="button" onClick={() => {
-              setModoLogin('telegram'); setCodigoLoginTelegramEnviado(false); setAvisoAcceso(''); setErrorAcceso(''); setErroresCampo({})
-            }}>Con Telegram</button>
-          </div>
           {modoLogin === 'contrasena' ? (
             <form onSubmit={confirmarLogin} onInput={limpiarErrorCampo} noValidate>
               {avisoAcceso && !errorAcceso && <div className="notice notice--success" role="status">{avisoAcceso}</div>}
@@ -1993,10 +2014,17 @@ function App() {
                 {enviandoAcceso ? 'Enviando…' : 'Enviar código por Telegram'}
               </button>
               <button className="text-button auth-link" type="button" onClick={() => irA('recuperar-acceso')}>¿Olvidaste tu contraseña?</button>
-              <small>Debes confirmar tu correo y vincular y verificar Telegram previamente desde tu perfil.</small>
             </form>
           )}
           {modoLogin === 'contrasena' && <BotonGoogle alRecibir={entrarConGoogle} />}
+          <div className="auth-switch auth-switch--separado">
+            <button className="text-button" type="button" onClick={() => {
+              setModoLogin('telegram'); setCodigoLoginTelegramEnviado(false); setAvisoAcceso(''); setErrorAcceso(''); setErroresCampo({})
+            }}>Con Telegram</button>
+          </div>
+          {modoLogin === 'telegram' && !codigoLoginTelegramEnviado && (
+            <small className="auth-nota">Debes confirmar tu correo y vincular y verificar Telegram previamente desde tu perfil.</small>
+          )}
           <p className="auth-switch">¿Aún no tienes cuenta? <button className="text-button" onClick={() => irA('registro')}>Crear cuenta</button></p>
           <small>Tu sesión se mantiene en este navegador hasta que la cierres o expire.</small>
         </section>

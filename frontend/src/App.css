@@ -400,6 +400,8 @@ label.button { cursor: pointer; }
 .auth-switch { margin: 0; text-align: center; }
 .auth-switch .text-button { display: inline; min-height: 0; }
 .auth-card > small { padding-top: 4px; border-top: 1px solid #edf1ee; }
+.auth-card > small.auth-nota { padding-top: 0; border-top: 0; }
+.auth-switch--separado { padding-top: 12px; border-top: 1px solid #edf1ee; }
 .app-shell--auth { display: grid; min-height: 100vh; align-items: center; padding: 12px; background: linear-gradient(135deg, #e8f0eb, #f5f7f5 55%, #edf3ef); }
 
 .mobile-nav {
