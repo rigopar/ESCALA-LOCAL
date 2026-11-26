@@ -44,6 +44,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-037 | 2026-11-20 | Equipo | Omar con Claude | Pendiente | Archivo del laboratorio, revocar acceso y fondo de acceso · sin cambios en la base de datos |
 | CC-038 | 2026-11-23 | Equipo | Omar con Claude | Pendiente | Panel único de Administración con contador · sin cambios en la base de datos |
 | CC-039 | 2026-11-26 | Equipo | Omar con Claude | Pendiente | Botón de Telegram con el estilo del de Google; opciones de Telegram ocultas si no está configurado · sin cambios en la base de datos |
+| CC-040 | 2026-11-26 | Edwin Castellanos | Omar con Claude | Pendiente | Validación del fruto en todas las vistas e importación de fotos desde Google Drive · sin cambios en la base de datos |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -646,3 +647,10 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **API:** `GET /api/auth/telegram/config`.
 **Base de datos:** sin cambios.
 **Verificación:** 198 pruebas del backend (1 nueva); build del frontend sin errores.
+
+## CC-040 · Validación del fruto en ambas vistas e importación desde Google Drive (Edwin)
+**Qué cambia:** (1) al analizar con dos vistas se revisan las dos fotos y el mensaje indica cuál no coincide con el fruto elegido. (2) Se pueden importar fotos desde Google Drive con el selector de Google (permiso `drive.file`, solo los archivos que la persona elige; el token no se guarda en el servidor). El aviso de privacidad se actualizó con esta opción.
+**Ramas de origen:** `fix/validacion-fruto-ambas-vistas` y `feature/google-drive`.
+**Configuración:** el frontend necesita `VITE_GOOGLE_CLIENT_ID`, `VITE_GOOGLE_API_KEY` y `VITE_GOOGLE_APP_ID`.
+**Base de datos:** sin cambios.
+**Verificación:** 201 pruebas del backend (3 nuevas); build del frontend sin errores.
