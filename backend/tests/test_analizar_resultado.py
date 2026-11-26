@@ -237,6 +237,38 @@ def test_foto_de_aguacate_con_jitomate_seleccionado_se_rechaza(client):
     r = enviar(client, "jitomate", fotos)
     assert r.status_code == 422
     assert "parece un aguacate" in r.json()["detail"]
+    assert "seleccionaste jitomate" in r.json()["detail"]
+
+
+def test_solo_la_segunda_vista_no_coincide(client):
+    """Si la vista 1 es correcta y la 2 no, el error debe señalar la vista 2."""
+    fotos = [
+        archivo(foto_fruto(manchas=1, semilla=1, color=COLOR_JITOMATE)),
+        archivo(foto_fruto(manchas=1, semilla=2, color=COLOR_AGUACATE)),
+    ]
+    r = enviar(client, "jitomate", fotos)
+    assert r.status_code == 422
+    detalle = r.json()["detail"]
+    assert "vista 2" in detalle and "parece un aguacate" in detalle
+    assert "vista 1" not in detalle
+
+
+def test_solo_la_primera_vista_no_coincide(client):
+    fotos = [
+        archivo(foto_fruto(manchas=1, semilla=1, color=COLOR_AGUACATE)),
+        archivo(foto_fruto(manchas=1, semilla=2, color=COLOR_JITOMATE)),
+    ]
+    r = enviar(client, "jitomate", fotos)
+    assert r.status_code == 422
+    detalle = r.json()["detail"]
+    assert "vista 1" in detalle and "vista 2" not in detalle
+
+
+def test_ambas_vistas_no_coinciden_se_reportan_juntas(client):
+    fotos = [archivo(foto_fruto(manchas=1, semilla=s, color=COLOR_AGUACATE)) for s in (1, 2)]
+    r = enviar(client, "jitomate", fotos)
+    assert r.status_code == 422
+    assert "vistas 1 y 2" in r.json()["detail"]
 
 
 def test_foto_que_coincide_con_el_fruto_se_acepta(client):
