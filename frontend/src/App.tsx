@@ -572,6 +572,26 @@ function App() {
   }
   const [cargando, setCargando] = useState(false)
   const [mensajeError, setMensajeError] = useState('')
+  // Vistas (base 0) que el backend señala en el error, p. ej. "(vista 2)" o "(vistas 1 y 2)".
+  // Así se muestra la foto que realmente falló y no siempre la primera.
+  const vistasConError = (() => {
+    const coincidencia = /vistas?\s+(\d+(?:\s*(?:,|y)\s*\d+)*)/i.exec(mensajeError)
+    const indices = coincidencia
+      ? [...coincidencia[1].matchAll(/\d+/g)].map((n) => Number(n[0]) - 1).filter((i) => i >= 0 && i < vistasPrevias.length)
+      : []
+    if (indices.length) return indices
+    return vistasPrevias.length ? [0] : []
+  })()
+  const fotosConError = (alt: string) => (
+    vistasConError.length
+      ? vistasConError.map((indice) => (
+        <div key={indice}>
+          {vistasPrevias.length > 1 && <strong>Vista {indice + 1}</strong>}
+          <Fruta fruto={fruto} src={vistasPrevias[indice]} alt={`${alt}, vista ${indice + 1}`} />
+        </div>
+      ))
+      : <Fruta fruto={fruto} src={vistaPrevia ?? undefined} alt={alt} />
+  )
   const [exportInfo, setExportInfo] = useState<{ nombre: string; cantidad: number } | null>(null)
   const [exportando, setExportando] = useState(false)
   const [errorExportacion, setErrorExportacion] = useState('')
@@ -2983,7 +3003,7 @@ function App() {
       {vista === 'poca-luz' && (
         <>
           <PageHeading title="Iluminación insuficiente" subtitle={`Revisión de fotografía · ${fruto} · Mejora la luz de la muestra.`} />
-          <section className="card"><h2>Fotografía con poca luz</h2><Fruta fruto={fruto} src={vistaPrevia ?? undefined} alt="Fotografía con iluminación insuficiente" /><small>Fotografía conservada para revisión.</small></section>
+          <section className="card"><h2>Fotografía con poca luz</h2>{fotosConError('Fotografía con iluminación insuficiente')}<small>Fotografía conservada para revisión.</small></section>
           <section className="card"><h2>Ajusta la iluminación</h2><div className="notice notice--warning"><strong>La superficie no se distingue bien</strong><br />Hay zonas oscuras que dificultan revisar el fruto. No se ha iniciado el análisis.</div><p>Usa luz difusa y uniforme. Evita sombras de la cámara, reflejos y focos directos. Mantén el fruto completo a unos 30 cm.</p><button className="button button--primary" onClick={repetirCaptura}>Repetir captura</button><label className="button button--secondary">Importar otra imagen<input hidden type="file" accept={FORMATOS_ACEPTADOS} onChange={elegirArchivo} /></label><button className="button button--secondary" onClick={() => irA('inicio')}>Cancelar</button></section>
         </>
       )}
@@ -2993,7 +3013,7 @@ function App() {
           <PageHeading title="Encuadre incompleto" subtitle="No se pudo identificar la superficie completa del fruto." />
           <section className="card">
             <h2>Revisa la fotografía</h2>
-            <Fruta fruto={fruto} src={vistaPrevia ?? undefined} alt="Fotografía que requiere un nuevo encuadre" />
+            {fotosConError('Fotografía que requiere un nuevo encuadre')}
             <div className="notice notice--warning"><strong>El fruto no aparece completo o no se distingue con claridad.</strong><br />No se generó ni guardó un resultado.</div>
             <p>Centra el fruto completo, acércate hasta que ocupe la mayor parte del encuadre y utiliza un fondo liso.</p>
             <button className="button button--primary" onClick={repetirCaptura}>Repetir captura</button>
@@ -3021,9 +3041,9 @@ function App() {
         <>
           <PageHeading
             title={mensajeError.includes('seleccionaste') ? 'La fotografía no coincide' : 'Error de análisis'}
-            subtitle={mensajeError.includes('seleccionaste') ? `Elegiste ${fruto}, pero la foto parece de otro fruto.` : 'No hay un resultado disponible para esta muestra.'}
+            subtitle={mensajeError.includes('seleccionaste') ? `Elegiste ${fruto}, pero ${vistasPrevias.length > 1 ? (vistasConError.length > 1 ? 'las vistas ' + vistasConError.map((i) => i + 1).join(' y ') + ' parecen' : 'la vista ' + ((vistasConError[0] ?? 0) + 1) + ' parece') : 'la foto parece'} de otro fruto.` : 'No hay un resultado disponible para esta muestra.'}
           />
-          <section className="card"><h2>Fotografía disponible</h2><Fruta fruto={fruto} src={vistaPrevia ?? undefined} alt="Fotografía disponible para reintentar" /><small>La imagen se conserva en esta vista.</small></section>
+          <section className="card"><h2>{mensajeError.includes('seleccionaste') ? (vistasConError.length > 1 ? 'Fotografías que no coinciden' : 'Fotografía que no coincide') : 'Fotografía disponible'}</h2>{fotosConError('Fotografía disponible para reintentar')}<small>La imagen se conserva en esta vista.</small></section>
           <section className="card"><h2>No se pudo procesar</h2><div className="notice notice--error"><strong>{mensajeError.includes('seleccionaste') ? 'El fruto no coincide con la selección' : 'El análisis no se completó'}</strong><br />{mensajeError || 'Intenta analizarla de nuevo o revisa que la imagen tenga buena iluminación.'}</div><small>No se muestran porcentajes ni niveles porque no hay un resultado. No se guardó un análisis.</small>{mensajeError.includes('seleccionaste') ? (<><button className="button button--primary" onClick={() => irA('captura')}>Cambiar de fruto</button><button className="button button--secondary" onClick={repetirCaptura}>Repetir captura</button></>) : (<><button className="button button--primary" disabled={cargando} onClick={() => void analizar()}>Reintentar análisis</button><button className="button button--secondary" onClick={() => irA('captura')}>Volver a revisión</button><button className="button button--secondary" onClick={() => irA('captura')}>Repetir captura</button></>)}</section>
         </>
       )}

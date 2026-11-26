@@ -281,8 +281,8 @@ def analizar_auto(img: np.ndarray, fruto: str | None = None) -> dict:
     return analizar_imagen(img)
 
 
-def verificar_fruto_coincide(img: np.ndarray, fruto: str, numero_vista: int) -> None:
-    """Rechaza fotos que claramente son del otro fruto (RF-14).
+def detectar_fruto_distinto(img: np.ndarray, fruto: str) -> str | None:
+    """Devuelve el fruto que parece mostrar la foto si claramente no es el elegido (RF-14).
 
     Regla conservadora basada en el color: solo se rechaza con evidencia fuerte, para
     no bloquear jitomates maduros o aguacates oscuros. El jitomate maduro es rojo vivo
@@ -297,26 +297,50 @@ def verificar_fruto_coincide(img: np.ndarray, fruto: str, numero_vista: int) -> 
     con_color = (sat >= 60) & (val >= 50)  # el fondo gris o blanco casi no tiene saturación
     cantidad = int(con_color.sum())
     if cantidad < 0.03 * con_color.size:
-        return  # no hay fruto visible; el análisis ya avisará
+        return None  # no hay fruto visible; el análisis ya avisará
 
     rojo_vivo = ((tono <= 14) | (tono >= 170)) & (sat >= 140) & (val >= 120)
     verdoso = (tono >= 25) & (tono <= 90)
     fraccion_roja = float((rojo_vivo & con_color).sum()) / cantidad
     fraccion_verde = float((verdoso & con_color).sum()) / cantidad
 
-    donde = f" (vista {numero_vista})" if numero_vista else ""
     if fruto == "aguacate" and fraccion_roja >= 0.40:
-        raise HTTPException(
-            422,
-            f"La fotografía{donde} parece un jitomate, pero seleccionaste aguacate. "
-            "Cambia el fruto seleccionado o toma otra fotografía.",
-        )
+        return "jitomate"
     if fruto == "jitomate" and fraccion_verde >= 0.55 and fraccion_roja < 0.05:
-        raise HTTPException(
-            422,
-            f"La fotografía{donde} parece un aguacate, pero seleccionaste jitomate. "
-            "Cambia el fruto seleccionado o toma otra fotografía.",
+        return "aguacate"
+    return None
+
+
+def verificar_frutos_coinciden(imagenes: list[np.ndarray], fruto: str) -> None:
+    """Revisa TODAS las vistas y, si alguna no coincide, indica exactamente cuáles.
+
+    Antes se detenía en la primera foto; si la que fallaba era la segunda (o ambas),
+    el usuario no sabía cuál reemplazar.
+    """
+    distintas = [
+        (numero, parecido)
+        for numero, imagen in enumerate(imagenes, start=1)
+        if (parecido := detectar_fruto_distinto(imagen, fruto)) is not None
+    ]
+    if not distintas:
+        return
+    parecido = distintas[0][1]
+    sugerencia = "Cambia el fruto seleccionado o toma otra fotografía."
+    if len(imagenes) == 1:
+        mensaje = f"La fotografía parece un {parecido}, pero seleccionaste {fruto}. {sugerencia}"
+    elif len(distintas) == 1:
+        numero = distintas[0][0]
+        mensaje = (
+            f"La fotografía (vista {numero}) parece un {parecido}, pero seleccionaste {fruto}. "
+            f"Reemplaza la vista {numero} o cambia el fruto seleccionado."
         )
+    else:
+        numeros = " y ".join(str(numero) for numero, _ in distintas)
+        mensaje = (
+            f"Las fotografías (vistas {numeros}) no coinciden: cada una parece un {parecido}, "
+            f"pero seleccionaste {fruto}. {sugerencia}"
+        )
+    raise HTTPException(422, mensaje)
 
 
 UMBRAL_NITIDEZ = 25.0
@@ -668,8 +692,8 @@ async def analizar(
         return resultados
 
     vistas = await run_in_threadpool(analizar_vistas)
-    for numero, imagen in enumerate(imagenes_decodificadas, start=1):
-        verificar_fruto_coincide(imagen, fruto, numero if len(imagenes_decodificadas) > 1 else 0)
+    # Se revisan todas las vistas (no solo la primera) y se indica cuál no coincide.
+    verificar_frutos_coinciden(imagenes_decodificadas, fruto)
     if calibraciones is not None:
         for vista, calibracion in zip(vistas, calibraciones):
             cm = calibracion["cm"]
