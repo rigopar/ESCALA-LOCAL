@@ -1928,11 +1928,6 @@ function App() {
           <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
           <p className="eyebrow">LABORATORIO / ESCALA</p>
           <PageHeading title="Inicia sesión" subtitle="Accede a tu laboratorio para continuar." />
-          <div className="auth-switch">
-            <button className="text-button" type="button" onClick={() => {
-              setModoLogin('telegram'); setCodigoLoginTelegramEnviado(false); setAvisoAcceso(''); setErrorAcceso(''); setErroresCampo({})
-            }}>Con Telegram</button>
-          </div>
           {modoLogin === 'contrasena' ? (
             <form onSubmit={confirmarLogin} onInput={limpiarErrorCampo} noValidate>
               {avisoAcceso && !errorAcceso && <div className="notice notice--success" role="status">{avisoAcceso}</div>}
@@ -1980,8 +1975,15 @@ function App() {
                 {enviandoAcceso ? 'Enviando…' : 'Enviar código por Telegram'}
               </button>
               <button className="text-button auth-link" type="button" onClick={() => irA('recuperar-acceso')}>¿Olvidaste tu contraseña?</button>
-              <small>Debes confirmar tu correo y vincular y verificar Telegram previamente desde tu perfil.</small>
             </form>
+          )}
+          <div className="auth-switch auth-switch--separado">
+            <button className="text-button" type="button" onClick={() => {
+              setModoLogin('telegram'); setCodigoLoginTelegramEnviado(false); setAvisoAcceso(''); setErrorAcceso(''); setErroresCampo({})
+            }}>Con Telegram</button>
+          </div>
+          {modoLogin === 'telegram' && !codigoLoginTelegramEnviado && (
+            <small className="auth-nota">Debes confirmar tu correo y vincular y verificar Telegram previamente desde tu perfil.</small>
           )}
           <p className="auth-switch">¿Aún no tienes cuenta? <button className="text-button" onClick={() => irA('registro')}>Crear cuenta</button></p>
           <small>Tu sesión se mantiene en este navegador hasta que la cierres o expire.</small>
