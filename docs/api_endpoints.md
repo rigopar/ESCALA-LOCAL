@@ -23,6 +23,7 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ✅ Listo | POST | `/api/admin/usuarios/{id}/rechazar` | — (administrador) | `200` cuenta | `401` · `403` · `404` · `409` administrador | Solicitudes |
 | ✅ Listo | GET | `/api/admin/archivo?pagina=&por_pagina=` | — (administrador) | `200` `{total, pagina, elementos}` | `401` · `403` | Archivo |
 | ✅ Listo | GET | `/api/admin/archivo/excel` | — (administrador) | `200` .xlsx | `401` · `403` | Archivo |
+| ✅ Listo | GET | `/api/auth/telegram/config` | — | `200` `{habilitado}`; indica si Telegram está configurado para mostrar u ocultar sus opciones en la interfaz | — | RF-02 |
 | ✅ Listo | POST | `/api/auth/login-telegram/codigo` | JSON `{correo}` | `202` respuesta genérica; requiere correo confirmado y Telegram vinculado/verificado, y envía el código | `422` · `503` configuración | RF-02 |
 | ✅ Listo | POST | `/api/auth/login-telegram` | JSON `{correo, codigo}` | `200` `TokenSalida`; requiere correo confirmado y Telegram vinculado/verificado; el código se consume una vez | `401` código inválido/vencido · `422` · `503` configuración | RF-02 |
 | ✅ Listo | GET | `/api/auth/yo` 🔒 | — | `200` `UsuarioPublico` | `401` sin token, token inválido, expirado o emitido antes de cambiar la contraseña | RF-02 |

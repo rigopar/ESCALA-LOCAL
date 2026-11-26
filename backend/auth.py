@@ -19,7 +19,7 @@ import google_login
 from administracion import avisar_solicitud, requiere_aprobacion
 from models import TokenRecuperacion, Usuario, VerificacionCelular
 from schemas import (
-    CodigoTelegramEntrada, Error, GoogleConfig, GoogleEntrada, LoginEntrada, Mensaje, RecuperarCelularEntrada,
+    CodigoTelegramEntrada, Error, GoogleConfig, TelegramConfig, GoogleEntrada, LoginEntrada, Mensaje, RecuperarCelularEntrada,
     RecuperarEntrada, RegistroEntrada, RestablecerCelularEntrada, RestablecerEntrada,
     RestablecerTelegramEntrada, TokenSalida, UsuarioPublico, VerificarEntrada,
 )
@@ -246,6 +246,21 @@ def _solicitar_codigo_telegram(db: Session, correo: str, proposito: str) -> None
             raise
     except telegram_bot.TelegramAPIError:
         log.error("Telegram no pudo enviar un código de autenticación.")
+
+
+@router.get(
+    "/telegram/config",
+    response_model=TelegramConfig,
+    summary="¿Está configurado Telegram?",
+)
+def telegram_config():
+    """Para que el frontend muestre u oculte las opciones de Telegram."""
+    try:
+        telegram_bot.validar_configuracion()
+        telegram_bot.obtener_secreto_webhook()
+    except telegram_bot.TelegramConfigurationError:
+        return TelegramConfig(habilitado=False)
+    return TelegramConfig(habilitado=True)
 
 
 @router.post(

@@ -125,3 +125,13 @@ def test_login_telegram_bloqueado_si_la_cuenta_fue_rechazada(api, monkeypatch):
         sesion.commit()
     r = cliente.post("/api/auth/login-telegram", json={"correo": CORREO, "codigo": "123456"})
     assert r.status_code == 403 and "no fue aprobada" in r.json()["detail"]
+
+
+def test_config_de_telegram_refleja_si_esta_configurado(api, monkeypatch):
+    cliente, _ = api
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("TELEGRAM_WEBHOOK_SECRET", raising=False)
+    assert cliente.get("/api/auth/telegram/config").json() == {"habilitado": False}
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "s" * 40)
+    assert cliente.get("/api/auth/telegram/config").json() == {"habilitado": True}

@@ -13,6 +13,8 @@ import {
 } from './auth/validacion'
 import { Avatar, CampoAcceso, InputContrasena, PageHeading, RequisitosContrasena } from './componentes/Comunes'
 import { BotonGoogle } from './componentes/BotonGoogle'
+import { BotonTelegram } from './componentes/BotonTelegram'
+import { useTelegramHabilitado } from './auth/useTelegram'
 import { Perfil } from './perfil/Perfil'
 import { Administracion } from './admin/Administracion'
 import logosTec from './assets/logos-tec.png'
@@ -574,6 +576,7 @@ function App() {
   const [exportando, setExportando] = useState(false)
   const [errorExportacion, setErrorExportacion] = useState('')
   const [correoAcceso, setCorreoAcceso] = useState('')
+  const telegramHabilitado = useTelegramHabilitado()
   const [modoLogin, setModoLogin] = useState<'contrasena' | 'telegram'>('contrasena')
   const [correoLoginTelegram, setCorreoLoginTelegram] = useState('')
   const [codigoLoginTelegramEnviado, setCodigoLoginTelegramEnviado] = useState(false)
@@ -2017,11 +2020,13 @@ function App() {
             </form>
           )}
           {modoLogin === 'contrasena' && <BotonGoogle alRecibir={entrarConGoogle} />}
-          <div className="auth-switch auth-switch--separado">
-            <button className="text-button" type="button" onClick={() => {
-              setModoLogin('telegram'); setCodigoLoginTelegramEnviado(false); setAvisoAcceso(''); setErrorAcceso(''); setErroresCampo({})
-            }}>Con Telegram</button>
-          </div>
+          <BotonTelegram
+            modo={modoLogin}
+            alCambiar={() => {
+              setModoLogin(modoLogin === 'contrasena' ? 'telegram' : 'contrasena')
+              setCodigoLoginTelegramEnviado(false); setAvisoAcceso(''); setErrorAcceso(''); setErroresCampo({})
+            }}
+          />
           {modoLogin === 'telegram' && !codigoLoginTelegramEnviado && (
             <small className="auth-nota">Debes confirmar tu correo y vincular y verificar Telegram previamente desde tu perfil.</small>
           )}
@@ -2069,15 +2074,17 @@ function App() {
           <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
           <p className="eyebrow">LABORATORIO / ESCALA</p>
           <PageHeading title="Recupera tu acceso" subtitle="Elige cómo quieres restablecer tu contraseña." />
-          <div className="auth-switch">
-            <button className="text-button" type="button" onClick={() => {
-              setMetodoRecuperacion('correo'); setCodigoRecuperacionTelegramEnviado(false); setErrorAcceso(''); setErroresCampo({})
-            }}>Por correo</button>
-            <button className="text-button" type="button" onClick={() => {
-              setMetodoRecuperacion('telegram'); setCodigoRecuperacionTelegramEnviado(false); setErrorAcceso(''); setErroresCampo({})
-            }}>Por Telegram</button>
-          </div>
-          {metodoRecuperacion === 'correo' ? (
+          {telegramHabilitado && (
+            <div className="auth-switch">
+              <button className="text-button" type="button" onClick={() => {
+                setMetodoRecuperacion('correo'); setCodigoRecuperacionTelegramEnviado(false); setErrorAcceso(''); setErroresCampo({})
+              }}>Por correo</button>
+              <button className="text-button" type="button" onClick={() => {
+                setMetodoRecuperacion('telegram'); setCodigoRecuperacionTelegramEnviado(false); setErrorAcceso(''); setErroresCampo({})
+              }}>Por Telegram</button>
+            </div>
+          )}
+          {metodoRecuperacion === 'correo' || !telegramHabilitado ? (
             <form onSubmit={confirmarRecuperacion} onInput={limpiarErrorCampo} noValidate>
               {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
               <CampoAcceso etiqueta="Correo electrónico" error={erroresCampo.correo}>

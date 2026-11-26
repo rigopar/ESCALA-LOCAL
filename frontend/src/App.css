@@ -807,3 +807,8 @@ label.button { cursor: pointer; }
 @media (min-width: 900px) {
   .perfil-movil, .perfil-salir-movil { display: none; }
 }
+
+/* Botón alterno de acceso (Telegram): mismo aspecto que el de Google */
+.boton-alterno { display: flex; width: 100%; max-width: 300px; min-height: 40px; align-items: center; justify-content: center; gap: 10px; margin: 8px auto 0; padding: 0 12px; border: 1px solid #dadce0; border-radius: 4px; background: #fff; color: #3c4043; font-size: 14px; font-weight: 500; cursor: pointer; }
+.boton-alterno:hover { background: #f7f8f8; }
+.boton-alterno:focus-visible { outline: 2px solid #245a43; outline-offset: 2px; }

@@ -43,6 +43,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-036 | 2026-11-19 | Equipo | Omar con Claude | Pendiente | Aprobación de cuentas por un administrador · requiere migración SQL |
 | CC-037 | 2026-11-20 | Equipo | Omar con Claude | Pendiente | Archivo del laboratorio, revocar acceso y fondo de acceso · sin cambios en la base de datos |
 | CC-038 | 2026-11-23 | Equipo | Omar con Claude | Pendiente | Panel único de Administración con contador · sin cambios en la base de datos |
+| CC-039 | 2026-11-26 | Equipo | Omar con Claude | Pendiente | Botón de Telegram con el estilo del de Google; opciones de Telegram ocultas si no está configurado · sin cambios en la base de datos |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -639,3 +640,9 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **API:** `GET /api/admin/resumen` (solo administrador).
 **Base de datos:** sin cambios.
 **Verificación:** 197 pruebas del backend (1 nueva); build del frontend sin errores.
+
+## CC-039 · Botón de Telegram estilo Google y opciones ocultas sin configurar
+**Qué cambia:** el acceso con Telegram usa un botón con el mismo estilo que el de Google (con opción de volver a correo y contraseña). Las opciones de Telegram (inicio de sesión, recuperación y tarjetas de Mi perfil) solo aparecen si el servidor tiene Telegram configurado.
+**API:** `GET /api/auth/telegram/config`.
+**Base de datos:** sin cambios.
+**Verificación:** 198 pruebas del backend (1 nueva); build del frontend sin errores.

@@ -264,3 +264,7 @@ class ArchivoSalida(BaseModel):
 
 class ResumenAdmin(BaseModel):
     pendientes: int = Field(description="Solicitudes de cuenta que esperan decisión")
+
+
+class TelegramConfig(BaseModel):
+    habilitado: bool = Field(description="Si el servidor tiene Telegram configurado (bot y webhook)")

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import type { RespuestaLogin, Usuario } from '../api/auth'
 import { ErrorApi } from '../api/cliente'
 import { useAuth } from '../auth/contexto'
+import { useTelegramHabilitado } from '../auth/useTelegram'
 import { validarCorreo, validarNuevaContrasena } from '../auth/validacion'
 import { Avatar, CampoAcceso, InputContrasena, PageHeading, RequisitosContrasena } from '../componentes/Comunes'
 
@@ -52,6 +53,7 @@ export function Perfil({ foto, onFoto, totalAnalisis, onCuentaEliminada, onSalir
   onSalir: () => void
 }) {
   const { usuario, peticionConSesion, actualizarUsuario, renovarSesion } = useAuth()
+  const telegramHabilitado = useTelegramHabilitado()
   if (!usuario) return null
   return (
     <>
@@ -65,8 +67,8 @@ export function Perfil({ foto, onFoto, totalAnalisis, onCuentaEliminada, onSalir
         </div>
         <div className="profile-stack">
           <SeccionCorreo usuario={usuario} peticion={peticionConSesion} onActualizado={actualizarUsuario} />
-          <SeccionTelegram peticion={peticionConSesion} />
-          <SeccionVerificacionTelegram peticion={peticionConSesion} />
+          {telegramHabilitado && <SeccionTelegram peticion={peticionConSesion} />}
+          {telegramHabilitado && <SeccionVerificacionTelegram peticion={peticionConSesion} />}
           <SeccionEliminar totalAnalisis={totalAnalisis} peticion={peticionConSesion} onEliminada={onCuentaEliminada} />
         </div>
       </div>
