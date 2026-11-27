@@ -79,17 +79,15 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 .mobile-brand, .menu-trigger, .text-button { border: 0; background: transparent; color: var(--green-700); }
 .mobile-brand { display: flex; align-items: center; gap: 7px; padding: 0; color: var(--green-900); font-size: 18px; font-weight: 750; letter-spacing: -.04em; }
+/* Ícono de Escala: imagen cuadrada con fondo verde (#0B3028, el del menú lateral) y esquinas redondeadas */
 .brand-mark {
-  display: grid;
+  display: block;
   width: 27px;
   height: 27px;
-  place-items: center;
-  border-radius: 9px 9px 9px 3px;
-  background: #28674f;
-  color: #fff;
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 1;
+  flex: 0 0 auto;
+  border-radius: 22%;
+  background: var(--green-950);
+  object-fit: cover;
 }
 .menu-trigger { display: inline-flex; min-width: 48px; min-height: 48px; align-items: center; justify-content: center; gap: 6px; padding: 0 4px; font-size: 12px; font-weight: 650; }
 .menu-popover {
@@ -462,7 +460,7 @@ label.button { cursor: pointer; }
     color: #fff;
   }
   .sidebar .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; border: 0; background: transparent; color: #fff; font-size: 28px; font-weight: 750; letter-spacing: -.05em; }
-  .sidebar .brand-mark { width: 36px; height: 36px; border-radius: 10px 10px 10px 3px; background: #1b4a3c; color: #e3efe7; font-size: 22px; }
+  .sidebar .brand-mark { width: 36px; height: 36px; }
   .sidebar-caption { margin: 24px 6px 28px; color: #96aaa0; font-size: 10px; letter-spacing: .08em; }
   /* Sin el subtítulo bajo el logo se conserva el mismo espacio antes del menú */
   .sidebar .brand + .sidebar-nav { margin-top: 64px; }
