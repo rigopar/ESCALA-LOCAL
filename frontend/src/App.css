@@ -459,7 +459,7 @@ label.button { cursor: pointer; }
     background: var(--green-950);
     color: #fff;
   }
-  .sidebar .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; border: 0; background: transparent; color: #fff; font-size: 28px; font-weight: 750; letter-spacing: -.05em; }
+  .sidebar .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; border: 0; background: transparent; color: #fff; font-size: 33px; font-weight: 750; letter-spacing: -.05em; }
   /* Más grande y pegado a la palabra: la imagen trae margen propio alrededor de la fruta */
   .sidebar .brand { gap: 2px; }
   .sidebar .brand-mark { width: 50px; height: 50px; margin-left: -6px; }
