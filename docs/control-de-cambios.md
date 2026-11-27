@@ -45,7 +45,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-038 | 2026-11-23 | Equipo | Omar con Claude | Pendiente | Panel único de Administración con contador · sin cambios en la base de datos |
 | CC-039 | 2026-11-26 | Equipo | Omar con Claude | Pendiente | Botón de Telegram con el estilo del de Google; opciones de Telegram ocultas si no está configurado · sin cambios en la base de datos |
 | CC-040 | 2026-11-26 | Edwin Castellanos | Omar con Claude | Pendiente | Validación del fruto en todas las vistas e importación de fotos desde Google Drive · sin cambios en la base de datos |
-| CC-041 | 2026-11-26 | Equipo (vía Omar) | Claude | Pendiente | Escala de grados oficial, baja lógica de cuentas, tabla de solicitudes, Roboto, menú lateral y revisión ortográfica · requiere `backend/migracion_baja_logica_grados.sql` |
+| CC-041 | 2026-11-26 | Equipo (vía Omar) | Claude | Pendiente | Escala de grados oficial, baja lógica de cuentas, tabla de solicitudes, Roboto, menú lateral y revisión ortográfica · migración ya ejecutada en Supabase |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -689,4 +689,5 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 - Backend (`main.py`, `analisis.py`, `auth.py`, `seguridad.py`) → "Use", "Tome", "Seleccione", "Intente", "Inicie sesión" (usted) → "Usa", "Toma", "Selecciona", "Inténtalo", "Inicia sesión" (tú, como el resto de la app); "minuto(s)" → singular o plural.
 
 **Verificación:** 232 pruebas del backend (nuevas: límites de grado con decimales y fuera de rango, recorrido sin huecos de 0 a 100, baja lógica y fecha de decisión); compilación, lint y build del frontend sin avisos nuevos; recorrido en navegador con API local (SQLite, Storage simulado) con 38 comprobaciones sin fallas, en escritorio y a 400 px.
-**Pendiente:** ejecutar la migración en Supabase, revisión de otro integrante y despliegue.
+**Migración:** ejecutada en Supabase el 2026-11-26 (2 columnas nuevas en `usuarios`; los 28 análisis ya tenían el grado correcto, así que el recálculo no cambió ninguna fila; 19 usuarios y 28 análisis intactos).
+**Pendiente:** revisión de otro integrante y despliegue.
