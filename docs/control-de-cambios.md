@@ -45,6 +45,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | CC-038 | 2026-11-23 | Equipo | Omar con Claude | Pendiente | Panel único de Administración con contador · sin cambios en la base de datos |
 | CC-039 | 2026-11-26 | Equipo | Omar con Claude | Pendiente | Botón de Telegram con el estilo del de Google; opciones de Telegram ocultas si no está configurado · sin cambios en la base de datos |
 | CC-040 | 2026-11-26 | Edwin Castellanos | Omar con Claude | Pendiente | Validación del fruto en todas las vistas e importación de fotos desde Google Drive · sin cambios en la base de datos |
+| CC-041 | 2026-11-26 | Equipo (vía Omar) | Claude | Pendiente | Escala de grados oficial, baja lógica de cuentas, tabla de solicitudes, Roboto, menú lateral y revisión ortográfica · requiere `backend/migracion_baja_logica_grados.sql` |
 
 ## CC-001 · Ajustes de interfaz: contraseña, historial y estadísticas
 
@@ -654,3 +655,38 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 **Configuración:** el frontend necesita `VITE_GOOGLE_CLIENT_ID`, `VITE_GOOGLE_API_KEY` y `VITE_GOOGLE_APP_ID`.
 **Base de datos:** sin cambios.
 **Verificación:** 201 pruebas del backend (3 nuevas); build del frontend sin errores.
+
+## CC-041 · Escala de grados oficial, baja lógica de cuentas, tabla de solicitudes y ajustes de interfaz
+**Rama:** `feature/yolo-onnx`.
+
+| # | Cambio | Dónde |
+|---|---|---|
+| 1 | Inicio de sesión y Crear cuenta sin las leyendas "Tu sesión se mantiene…" y "Tu cuenta se guarda…"; el subtítulo pasa a "Laboratorio / Escala" (sin `text-transform`) en las pantallas de acceso | `App.tsx` |
+| 2 | Sin el subtítulo "LABORATORIO / ESCALA" bajo el logo del menú lateral (se conserva el espacio). Tipografía **Roboto** en toda la app: variable y autoalojada (`@fontsource-variable/roboto`), así funciona sin conexión y respeta los grosores existentes (550, 650, 750); también en `input`, `button`, `select`, `textarea` y en el tema de MUI | `main.tsx`, `App.css`, `package.json` |
+| 3 | Menú lateral: "Nuevo análisis" deja de estar siempre en blanco; el blanco marca solo la pantalla actual (`aria-current="page"`) y las opciones inactivas tienen un *hover* translúcido distinto del activo | `App.tsx`, `App.css` |
+| 4 | Se elimina de toda la plataforma la escala Sano/Leve/Moderado/Severo; se muestra solo el grado (Jitomate 0–5, Aguacate 0–4) en tarjetas, resultado, detalle, estadísticas, Archivo y la tarjeta para compartir. Nuevo filtro **Grado de daño** en Historial y Estadísticas, dependiente del fruto; si el grado elegido no existe en el fruto nuevo (Jitomate + Grado 5 → Aguacate) vuelve a "Todos" | `App.tsx`, `admin/Archivo.tsx`, `analisis.py` |
+| 5 | Única fuente de verdad del grado: `backend/clasificacion.py` y su réplica `frontend/src/dominio/grados.ts`, con límites continuos (`= 0`, `(0,10]`, `(10,25]`…), acotado a [0, 100] y redondeado a 2 decimales. El grado se recalcula siempre desde porcentaje + fruto (API, Excel, Archivo, interfaz), así que los análisis antiguos guardados con otra escala ya se muestran bien. El servidor ya no exige el "nivel" al cliente: lo calcula | `clasificacion.py`, `analisis.py`, `exportacion.py`, `administracion.py`, `dominio/grados.ts` |
+| 6 | Solicitudes en una tabla uniforme para Pendientes, Aprobadas y Rechazadas: Usuario · Correo electrónico · Fecha de solicitud · Fecha de aceptación (o "Fecha de rechazo") · Estado · Acciones, con desplazamiento horizontal en celular. Una pendiente muestra "Pendiente"; las decisiones anteriores a este cambio muestran "—". Las cuentas dadas de baja no aparecen | `admin/Solicitudes.tsx`, `administracion.py` |
+| 7 | **Baja lógica:** "Eliminar cuenta" pone `activo = false` y `eliminado_en`, sin borrar el usuario, sus análisis, fotos ni relaciones. Los tokens anteriores dejan de valer en la siguiente petición (401) y el login, Google y el registro responden "Esta cuenta fue eliminada…". Se desvinculan Telegram y la verificación del celular, y se invalidan los enlaces de recuperación. Sus análisis aparecen en el Archivo ("Cuenta eliminada"). Se quita la casilla "Dejar mis análisis al laboratorio" (ahora siempre se conservan) | `perfil.py`, `seguridad.py`, `auth.py`, `administracion.py`, `perfil/Perfil.tsx` |
+| 8 | Revisión ortográfica y de redacción (ver la lista de abajo) | Frontend y mensajes del backend |
+| 9 | Barra inferior del celular: con 6 botones (administradores), "Admin" ya no baja a una segunda fila | `App.css` |
+
+**Base de datos:** ejecutar `backend/migracion_baja_logica_grados.sql` antes de desplegar la API. Agrega `usuarios.estado_actualizado_en` y `usuarios.eliminado_en`, y recalcula `analisis_detalles.grado` con la escala oficial (la API ya recalcula al mostrar; este paso deja la base coherente). Sin la migración, la API nueva falla al leer usuarios.
+**Aviso de privacidad:** actualizado; explica que eliminar la cuenta la desactiva y conserva los datos, y que el borrado definitivo se pide a soporte.
+**Compatibilidad:** la columna `analisis.nivel` se conserva como dato interno (es obligatoria); `conservar_analisis` se sigue aceptando en `POST /api/perfil/eliminar`, pero se ignora.
+
+**Correcciones de redacción (archivo → antes → después):**
+- `App.tsx` → "vista(s)" / "fotografía(s)" → plural correcto según la cantidad.
+- `App.tsx` → "Rangos: 0%, 1–10%…" (siempre los del jitomate) → la escala del fruto analizado.
+- `App.tsx` → "Pincel agrega… y borrador lo quita" → "El pincel agrega… y el borrador lo quita".
+- `App.tsx` → "Detalle de registro" → "Detalle del registro".
+- `App.tsx` → "ni niveles" → "ni grados"; "Aún no registras resultados" → "Aún no has registrado resultados".
+- `App.tsx` → "revisión de fotografía" → "revisión de fotografías"; "Comprueba que la API esté iniciada…" → mensaje sin términos técnicos.
+- `App.tsx` → "Debes confirmar tu correo y vincular y verificar Telegram previamente…" → "Para usar esta opción, primero confirma tu correo y vincula y verifica Telegram…".
+- `App.tsx` → "Cambia el fruto o el rango de fechas" → "Cambia o limpia los filtros"; "1 solicitudes pendientes" → "1 solicitud pendiente".
+- `google/drive.ts` → "El usuario canceló el acceso a Google Drive." → "Cancelaste el acceso a Google Drive."
+- `admin/Administracion.tsx` → descripción del Archivo acorde a la baja lógica.
+- Backend (`main.py`, `analisis.py`, `auth.py`, `seguridad.py`) → "Use", "Tome", "Seleccione", "Intente", "Inicie sesión" (usted) → "Usa", "Toma", "Selecciona", "Inténtalo", "Inicia sesión" (tú, como el resto de la app); "minuto(s)" → singular o plural.
+
+**Verificación:** 232 pruebas del backend (nuevas: límites de grado con decimales y fuera de rango, recorrido sin huecos de 0 a 100, baja lógica y fecha de decisión); compilación, lint y build del frontend sin avisos nuevos; recorrido en navegador con API local (SQLite, Storage simulado) con 38 comprobaciones sin fallas, en escritorio y a 400 px.
+**Pendiente:** ejecutar la migración en Supabase, revisión de otro integrante y despliegue.

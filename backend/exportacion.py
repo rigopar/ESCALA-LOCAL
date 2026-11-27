@@ -92,7 +92,8 @@ def resumen_por_grado(filas: list[FilaExportacion]) -> list[tuple[str, dict]]:
 
 
 def _grado(fila: FilaExportacion) -> int:
-    return fila.grado if fila.grado is not None else clasificar_grado(fila.porcentaje, fila.fruto)
+    # Siempre desde el porcentaje (fuente de verdad): ignora un grado guardado con una escala anterior
+    return clasificar_grado(fila.porcentaje, fila.fruto)
 
 
 def _fecha(fila: FilaExportacion) -> datetime | str | None:

@@ -14,7 +14,7 @@ export function Administracion({ pendientes, alCambiar }: { pendientes: number, 
         title="Administración"
         subtitle={pestana === 'solicitudes'
           ? 'Aprueba o rechaza a las personas que piden acceso a Escala.'
-          : 'Análisis que dejaron las personas que eliminaron su cuenta, sin nombre ni correo.'}
+          : 'Análisis de cuentas eliminadas y los que se dejaron al laboratorio, sin nombre ni correo.'}
       />
       <div className="admin-pestanas" role="tablist" aria-label="Secciones de administración">
         <button role="tab" aria-selected={pestana === 'solicitudes'} className={pestana === 'solicitudes' ? 'active' : ''} onClick={() => setPestana('solicitudes')}>

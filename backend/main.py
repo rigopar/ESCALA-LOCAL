@@ -176,7 +176,7 @@ def analizar_con_yolo(img: np.ndarray, fruto: str | None = None) -> dict:
 
     gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if gris.mean() < 50:
-        raise HTTPException(422, "La imagen está muy oscura. Tome la foto con mejor iluminación.")
+        raise HTTPException(422, "La imagen está muy oscura. Toma la foto con mejor iluminación.")
     if _nitidez(gris) < UMBRAL_NITIDEZ:
         raise HTTPException(422, "La imagen está desenfocada. Mantenga el celular quieto al tomar la foto.")
 
@@ -440,7 +440,7 @@ def analizar_imagen(img: np.ndarray) -> dict:
 
     # Validación de calidad (RF-14)
     if gris.mean() < 50:
-        raise HTTPException(422, "La imagen está muy oscura. Tome la foto con mejor iluminación.")
+        raise HTTPException(422, "La imagen está muy oscura. Toma la foto con mejor iluminación.")
     if _nitidez(gris) < UMBRAL_NITIDEZ:
         raise HTTPException(422, "La imagen está desenfocada. Mantenga el celular quieto al tomar la foto.")
 
@@ -592,7 +592,7 @@ async def analizar(
     if fruto == "jitomate" and tipo_tejido != "exterior":
         raise HTTPException(400, "El jitomate solo admite análisis exterior.")
     if fruto == "aguacate" and tipo_tejido == "exterior":
-        raise HTTPException(400, "Seleccione Cáscara o Pulpa para el aguacate.")
+        raise HTTPException(400, "Selecciona Cáscara o Pulpa para el aguacate.")
 
     archivos = list(imagenes or [])
     if imagen is not None:
@@ -646,7 +646,7 @@ async def analizar(
         extension = f".{extension[-1]}" if len(extension) == 2 else ""
         mime = MIMES_IMAGEN.get(extension)
         if mime is None or archivo.content_type not in (mime, "application/octet-stream", None):
-            raise HTTPException(400, "Formato no válido. Use una imagen JPG, PNG o WEBP.")
+            raise HTTPException(400, "Formato no válido. Usa una imagen JPG, PNG o WEBP.")
         datos = await archivo.read(MAX_BYTES + 1)
         if len(datos) > MAX_BYTES:
             raise HTTPException(413, "Cada imagen debe tener un tamaño máximo de 10 MB.")
@@ -661,7 +661,7 @@ async def analizar(
             raise HTTPException(400, "La extensión de la imagen no coincide con su formato.")
         imagen_decodificada = cv2.imdecode(np.frombuffer(datos, np.uint8), cv2.IMREAD_COLOR)
         if imagen_decodificada is None:
-            raise HTTPException(400, "Formato no válido. Use una imagen JPG, PNG o WEBP.")
+            raise HTTPException(400, "Formato no válido. Usa una imagen JPG, PNG o WEBP.")
         if imagen_decodificada.shape[0] * imagen_decodificada.shape[1] > MAX_PIXELES:
             raise HTTPException(413, "La resolución de cada fotografía debe ser menor a 20 megapíxeles.")
         datos_archivos.append(datos)

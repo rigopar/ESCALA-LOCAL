@@ -214,8 +214,8 @@ class CambioContrasenaEntrada(BaseModel):
 class EliminarCuentaEntrada(BaseModel):
     contrasena: ContrasenaActual
     conservar_analisis: bool = Field(
-        default=False,
-        description="Si es true, los análisis pasan al Archivo del laboratorio (sin nombre ni correo) en vez de borrarse",
+        default=True,
+        description="Obsoleto desde CC-041: la baja es lógica y los análisis siempre se conservan; se ignora",
     )
 
 
@@ -240,14 +240,19 @@ class SolicitudSalida(BaseModel):
     rol: str = "usuario"
     verificado: bool
     fecha_registro: datetime
+    estado_actualizado_en: datetime | None = Field(
+        default=None,
+        description="Cuándo se aprobó o rechazó; null si está pendiente o si se decidió antes de que se registrara esta fecha",
+    )
 
 
 class AnalisisArchivo(BaseModel):
     id: int
     fecha: datetime
     fruto: str
-    nivel: str
+    nivel: str = Field(description="Dato interno heredado; la escala oficial es el grado")
     grado: int | None = None
+    cuenta_eliminada: bool = Field(default=False, description="Si el análisis es de una cuenta dada de baja")
     tipo_tejido: str | None = None
     porcentaje: float
     tratamiento: str | None = None

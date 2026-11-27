@@ -60,7 +60,6 @@ def api(monkeypatch):
     monkeypatch.setattr(perfil, "subir_objeto", subir)
     monkeypatch.setattr(perfil, "crear_urls_firmadas", firmar)
     monkeypatch.setattr(perfil, "eliminar_objetos", eliminar)
-    monkeypatch.setattr(perfil, "verificar_configuracion", lambda: None)
 
     def _db():
         with Session(motor) as sesion:
@@ -285,16 +284,24 @@ def test_foto_validaciones(api):
     assert cliente.post(url, files={"foto": ("yo.png", _imagen(), "image/png")}).status_code == 401
 
 
-def test_eliminar_cuenta(api):
+def test_eliminar_cuenta_es_baja_logica(api):
     cliente, motor, h, _, borrados = api
     assert cliente.post("/api/perfil/eliminar", json={"contrasena": "Mala1234"}, headers=h["ana"]).status_code == 400
     r = cliente.post("/api/perfil/eliminar", json={"contrasena": CONTRASENA}, headers=h["ana"])
     assert r.status_code == 204
     with Session(motor) as s:
-        assert s.get(Usuario, 1) is None
-        assert s.scalar(select(func.count()).select_from(Analisis)) == 0
-        assert s.scalar(select(func.count()).select_from(AnalisisVista)) == 0
-        assert s.get(Usuario, 2) is not None   # las demás cuentas no se tocan
-    assert "1/op/vista-1/original.jpg" in borrados and "perfiles/1/foto.jpg" in borrados
-    assert cliente.get("/api/auth/yo", headers=h["ana"]).status_code == 401
-    assert cliente.post("/api/auth/login", json={"correo": "ana@ejemplo.com", "contrasena": CONTRASENA}).status_code == 401
+        ana = s.get(Usuario, 1)
+        assert ana is not None and ana.activo is False and ana.eliminado_en is not None   # el registro se conserva
+        assert s.scalar(select(func.count()).select_from(Analisis)) == 1                  # y sus análisis
+        assert s.scalar(select(func.count()).select_from(AnalisisVista)) == 1
+        assert s.get(Usuario, 2).activo is True   # las demás cuentas no se tocan
+    assert borrados == []   # no se borra ninguna foto
+    # El token que ya tenía deja de valer y el login se rechaza con un mensaje claro
+    yo = cliente.get("/api/auth/yo", headers=h["ana"])
+    assert yo.status_code == 401 and "eliminada" in yo.json()["detail"]
+    login = cliente.post("/api/auth/login", json={"correo": "ana@ejemplo.com", "contrasena": CONTRASENA})
+    assert login.status_code == 403 and "eliminada" in login.json()["detail"]
+    # El correo no se puede volver a registrar y se explica por qué
+    registro = cliente.post("/api/auth/registro", json={"nombre": "Ana", "correo": "ana@ejemplo.com", "contrasena": "Aguacate2027"})
+    assert registro.status_code == 409 and "eliminada" in registro.json()["detail"]
+

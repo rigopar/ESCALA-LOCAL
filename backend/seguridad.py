@@ -104,6 +104,14 @@ def leer_token_verificacion(token: str) -> tuple[int, str] | None:
         return None
 
 
+CUENTA_ELIMINADA = "Esta cuenta fue eliminada. Si fue un error, escribe a soporte para reactivarla."
+
+
+def mensaje_cuenta_inactiva(usuario: Usuario) -> str:
+    """Mensaje para una cuenta con activo = false: dada de baja por la persona o desactivada."""
+    return CUENTA_ELIMINADA if usuario.eliminado_en is not None else "La cuenta está desactivada."
+
+
 def _no_autorizado(mensaje: str) -> HTTPException:
     return HTTPException(401, mensaje, headers={"WWW-Authenticate": "Bearer"})
 
@@ -114,7 +122,7 @@ def get_usuario_actual(
 ) -> Usuario:
     """Dependencia: devuelve el usuario dueño del token o responde 401."""
     if credenciales is None:
-        raise _no_autorizado("Falta el token. Inicie sesión y envíe 'Authorization: Bearer <token>'.")
+        raise _no_autorizado("Falta el token. Inicia sesión y envía 'Authorization: Bearer <token>'.")
     try:
         datos = jwt.decode(
             credenciales.credentials, _secreto(), algorithms=[ALGORITMO],
@@ -124,13 +132,16 @@ def get_usuario_actual(
         if datos.get("prp"):   # un token de verificación no sirve como sesión
             raise jwt.InvalidTokenError
     except jwt.ExpiredSignatureError:
-        raise _no_autorizado("La sesión expiró. Inicie sesión de nuevo.")
+        raise _no_autorizado("La sesión expiró. Inicia sesión de nuevo.")
     except (jwt.InvalidTokenError, ValueError):
         raise _no_autorizado("El token no es válido.")
 
     usuario = db.get(Usuario, usuario_id)
-    if usuario is None or not usuario.activo:
-        raise _no_autorizado("La cuenta no existe o está desactivada.")
+    if usuario is None:
+        raise _no_autorizado("La cuenta no existe.")
+    # Baja lógica: los tokens emitidos antes de eliminar la cuenta dejan de valer de inmediato
+    if not usuario.activo:
+        raise _no_autorizado(mensaje_cuenta_inactiva(usuario))
     if usuario.estado != "aprobada":   # cuenta pendiente o rechazada: la sesión no sirve
         raise _no_autorizado("Tu cuenta no está aprobada.")
     # Tras restablecer la contraseña, las sesiones abiertas antes quedan cerradas (RF-03)
@@ -138,7 +149,7 @@ def get_usuario_actual(
     if cambio is not None and cambio.tzinfo is None:   # SQLite no guarda la zona; siempre es UTC
         cambio = cambio.replace(tzinfo=timezone.utc)
     if cambio is not None and int(datos.get("iat", 0)) < int(cambio.timestamp()):
-        raise _no_autorizado("La contraseña cambió. Inicie sesión de nuevo.")
+        raise _no_autorizado("La contraseña cambió. Inicia sesión de nuevo.")
     return usuario
 
 

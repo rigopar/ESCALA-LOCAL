@@ -15,15 +15,14 @@ import { Avatar, CampoAcceso, InputContrasena, PageHeading, RequisitosContrasena
 import { BotonGoogle } from './componentes/BotonGoogle'
 import { BotonTelegram } from './componentes/BotonTelegram'
 import { useTelegramHabilitado } from './auth/useTelegram'
+import { clasificarGrado, etiquetaGrado, GRADO_MAXIMO, gradosDisponibles, rangoGrado, tonoGrado, type Fruto } from './dominio/grados'
 import { Perfil } from './perfil/Perfil'
 import { Administracion } from './admin/Administracion'
 import logosTec from './assets/logos-tec.png'
 import './App.css'
 import { CanceladoPorUsuario, cargarGoogle, descargarFotoDrive, elegirFotosDrive } from './google/drive'
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
-type Fruto = 'jitomate' | 'aguacate'
 type Tejido = 'exterior' | 'cascara' | 'pulpa'
-type Nivel = 'sano' | 'leve' | 'moderado' | 'severo'
 type SeccionCaptura = 'almacenamiento' | 'calibracion' | 'preparacion'
 type Vista =
   | 'inicio'
@@ -71,7 +70,6 @@ type VistaAnalisis = {
 
 type Resultado = {
   porcentaje: number
-  nivel: Nivel
   grado: number
   imagen_resaltada: string
   metodo?: 'opencv' | 'yolo-seg'
@@ -98,7 +96,6 @@ type Registro = {
   serverId?: number
   fruto: Fruto
   porcentaje: number
-  nivel: Nivel
   fecha: string
   imagen?: string
   imagenResaltada?: string
@@ -131,6 +128,11 @@ type Tratamiento = { id: number; nombre: string; usos?: number }
 // Pantallas del flujo de un análisis: si se sale de ellas a medias, se puede volver sin perder nada
 const VISTAS_ANALISIS: Vista[] = ['captura', 'revision', 'resultado', 'editor']
 // Pantallas a las que se puede ir mientras se edita un registro sin abandonar la edición
+// Pantallas en las que "Nuevo análisis" del menú lateral se marca como activo
+const VISTAS_NUEVO_ANALISIS: Vista[] = [
+  ...VISTAS_ANALISIS, 'procesando', 'guardado', 'camara-denegada', 'imagen-invalida',
+  'poca-luz', 'encuadre-incompleto', 'conexion-perdida', 'error-analisis',
+]
 const VISTAS_EDICION: Vista[] = [
   ...VISTAS_ANALISIS, 'procesando', 'tratamientos', 'camara-denegada', 'imagen-invalida',
   'poca-luz', 'encuadre-incompleto', 'conexion-perdida', 'error-analisis',
@@ -173,20 +175,9 @@ function registroEnCacheLocal(registro: Registro) {
   )
 }
 
-function clasificarGrado(porcentaje: number, fruto: Fruto = 'jitomate') {
-  const valor = Math.round(Math.min(100, Math.max(0, porcentaje)) * 100) / 100
-  if (valor === 0) return 0
-  const limites = fruto === 'aguacate' ? [25, 50, 75] : [10, 25, 50, 75]
-  const indice = limites.findIndex((limite) => valor <= limite)
-  return indice === -1 ? limites.length + 1 : indice + 1
-}
-
-function nivelDesdeGrado(grado: number, fruto: Fruto = 'jitomate'): Nivel {
-  if (grado === 0) return 'sano'
-  if (fruto === 'aguacate') return grado === 1 ? 'leve' : grado === 2 ? 'moderado' : 'severo'
-  if (grado <= 2) return 'leve'
-  if (grado === 3) return 'moderado'
-  return 'severo'
+// El grado se calcula siempre desde el porcentaje y el fruto (src/dominio/grados.ts)
+function gradoDe(registro: { porcentaje: number, fruto: Fruto }) {
+  return clasificarGrado(registro.porcentaje, registro.fruto)
 }
 
 function abrirHistorial(): Promise<IDBDatabase> {
@@ -329,12 +320,6 @@ async function imagenComoDataUrl(url: string): Promise<string> {
   return archivoComoDataUrl(new File([await respuesta.blob()], 'imagen', { type: respuesta.headers.get('content-type') ?? 'image/png' }))
 }
 
-const NIVEL_TEXTO: Record<Nivel, string> = {
-  sano: 'Sano',
-  leve: 'Leve',
-  moderado: 'Moderado',
-  severo: 'Severo',
-}
 
 const VISTAS_ACCESO: Vista[] = ['inicio-sesion', 'registro', 'recuperar-acceso', 'verifica-correo', 'revisa-correo', 'nueva-contrasena']
 
@@ -409,9 +394,6 @@ async function prepararParaEnvio(archivo: File): Promise<{ blob: Blob; factor: n
   }
 }
 
-function esNivel(valor: unknown): valor is Nivel {
-  return valor === 'sano' || valor === 'leve' || valor === 'moderado' || valor === 'severo'
-}
 
 function Fruta({ fruto, src, alt }: { fruto: Fruto; src?: string; alt: string }) {
   // Si el enlace de la foto venció o no carga, se muestra la ilustración en lugar de una imagen rota
@@ -521,10 +503,12 @@ function App() {
   const mascaraRecorteDanio = useRef<HTMLCanvasElement | null>(null)
   const trazoActivo = useRef(false)
   const [filtroFruto, setFiltroFruto] = useState<'todos' | Fruto>('todos')
+  const [filtroGrado, setFiltroGrado] = useState<FiltroGrado>('todos')
   const [busquedaHistorial, setBusquedaHistorial] = useState('')
   const [fechaDesde, setFechaDesde] = useState('')
   const [fechaHasta, setFechaHasta] = useState('')
   const [estFruto, setEstFruto] = useState<'todos' | Fruto>('todos')
+  const [estGrado, setEstGrado] = useState<FiltroGrado>('todos')
   const [busquedaEstadisticas, setBusquedaEstadisticas] = useState('')
   const [estDesde, setEstDesde] = useState('')
   const [estHasta, setEstHasta] = useState('')
@@ -800,15 +784,15 @@ function App() {
   }, [vista, vistaEditor, objetivoEditor, resultado])
 
   const registrosFiltrados = useMemo(
-    () => filtrarRegistros(registros, filtroFruto, fechaDesde, fechaHasta, busquedaHistorial),
-    [busquedaHistorial, fechaDesde, fechaHasta, filtroFruto, registros],
+    () => filtrarRegistros(registros, filtroFruto, fechaDesde, fechaHasta, busquedaHistorial, filtroGrado),
+    [busquedaHistorial, fechaDesde, fechaHasta, filtroFruto, filtroGrado, registros],
   )
   const promedio = registros.length
     ? registros.reduce((total, registro) => total + registro.porcentaje, 0) / registros.length
     : 0
   const registrosEstadisticas = useMemo(
-    () => filtrarRegistros(registros, estFruto, estDesde, estHasta, busquedaEstadisticas),
-    [busquedaEstadisticas, estDesde, estFruto, estHasta, registros],
+    () => filtrarRegistros(registros, estFruto, estDesde, estHasta, busquedaEstadisticas, estGrado),
+    [busquedaEstadisticas, estDesde, estFruto, estGrado, estHasta, registros],
   )
   const tratamientosFiltrados = useMemo(() => {
     const consulta = busquedaTratamientos.trim().toLocaleLowerCase()
@@ -820,8 +804,9 @@ function App() {
     const total = registrosEstadisticas.length
     const promedioFiltrado = total ? registrosEstadisticas.reduce((suma, r) => suma + r.porcentaje, 0) / total : 0
     const mayor = registrosEstadisticas.reduce((max, r) => Math.max(max, r.porcentaje), 0)
-    const porNivel = (['sano', 'leve', 'moderado', 'severo'] as Nivel[]).map((nivel) => ({
-      nivel, cantidad: registrosEstadisticas.filter((r) => r.nivel === nivel).length,
+    // Escala del fruto filtrado (aguacate 0–4, jitomate 0–5; con "Todos" se muestran del 0 al 5)
+    const porGrado = gradosDisponibles(estFruto).map((grado) => ({
+      grado, cantidad: registrosEstadisticas.filter((r) => gradoDe(r) === grado).length,
     }))
     const porFruto = (['jitomate', 'aguacate'] as Fruto[]).map((tipo) => {
       const delTipo = registrosEstadisticas.filter((r) => r.fruto === tipo)
@@ -838,8 +823,8 @@ function App() {
     const porTratamiento = [...conteoTratamientos]
       .map(([nombre, cantidad]) => ({ nombre, cantidad }))
       .sort((a, b) => b.cantidad - a.cantidad || a.nombre.localeCompare(b.nombre, 'es'))
-    return { total, promedio: promedioFiltrado, mayor, porNivel, porFruto, porTratamiento }
-  }, [registrosEstadisticas])
+    return { total, promedio: promedioFiltrado, mayor, porGrado, porFruto, porTratamiento }
+  }, [registrosEstadisticas, estFruto])
   const registrosPagina = registrosFiltrados.slice(paginaHistorial * REGISTROS_POR_PAGINA, (paginaHistorial + 1) * REGISTROS_POR_PAGINA)
   const seleccionado = registros.find((registro) => registro.id === registroSeleccionado)
 
@@ -857,7 +842,7 @@ function App() {
     setConfirmacionVistas(false)
     setObjetivoEditor('danio')
     setMensajeError('')
-    setAvisoAnalisis(`Fotografía quitada. Agrega ${cantidadFotos - nuevosArchivos.length} vista(s) para completar el análisis.`)
+    setAvisoAnalisis(`Fotografía quitada. Agrega ${cantidadFotos - nuevosArchivos.length === 1 ? 'una vista más' : `${cantidadFotos - nuevosArchivos.length} vistas más`} para completar el análisis.`)
     setVista('captura')
   }
 
@@ -916,7 +901,7 @@ function App() {
       ? archivos.map((actual, indice) => (indice === reemplazar ? seleccion[0] : actual))
       : agregar ? [...archivos, ...seleccion] : seleccion
     if (nuevosArchivos.length > cantidadFotos) {
-      setMensajeError(`Selecciona exactamente ${cantidadFotos} fotografía(s) para este análisis.`)
+      setMensajeError(`Selecciona exactamente ${cantidadFotos === 1 ? 'una fotografía' : `${cantidadFotos} fotografías`} para este análisis.`)
       setVista('imagen-invalida')
       return
     }
@@ -954,7 +939,7 @@ function App() {
 
   const analizar = async (duplicadoAceptado = confirmacionDuplicado) => {
     if (archivos.length !== cantidadFotos) {
-      setMensajeError(`Selecciona exactamente ${cantidadFotos} fotografía(s) para continuar.`)
+      setMensajeError(`Selecciona exactamente ${cantidadFotos === 1 ? 'una fotografía' : `${cantidadFotos} fotografías`} para continuar.`)
       return
     }
     if (!validarDatosAlmacenamiento()) return
@@ -1035,8 +1020,7 @@ function App() {
       }))
       const nuevoResultado: Resultado = {
         porcentaje: body.porcentaje,
-        grado: body.grado,
-        nivel: esNivel(body.nivel) ? body.nivel : nivelDesdeGrado(body.grado, fruto),
+        grado: clasificarGrado(body.porcentaje, fruto),
         imagen_resaltada: body.imagen_resaltada,
         metodo: body.metodo === 'yolo-seg' ? 'yolo-seg' : 'opencv',
         fecha: new Date().toLocaleString('es-MX'),
@@ -1100,8 +1084,7 @@ function App() {
         etiqueta: etiqueta.trim(),
         comentarioTratamiento: comentarioTratamiento.trim() || null,
         porcentaje: resultadoGuardar.porcentaje,
-        nivel: resultadoGuardar.nivel,
-        grado: resultadoGuardar.grado,
+        grado: clasificarGrado(resultadoGuardar.porcentaje, fruto),
         fecha: new Date().toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }),
         fechaMs: Date.now(),
         imagen: fotos[0],
@@ -1198,7 +1181,7 @@ function App() {
         temperatura_c: registro.temperaturaC ?? null,
         dias_almacenamiento: registro.diasAlmacenamiento ?? null,
         porcentaje: registro.porcentaje,
-        grado: registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto),
+        grado: gradoDe(registro),
         fecha_ms: registro.fechaMs ?? null,
         fecha: registro.fecha,
       }))
@@ -1682,7 +1665,6 @@ function App() {
         vistas,
         porcentaje,
         grado: clasificarGrado(porcentaje, fruto),
-        nivel: nivelDesdeGrado(clasificarGrado(porcentaje, fruto), fruto),
         area_total_px: areaTotalPx,
         area_danio_px: areaDaniadaPx,
         area_total_cm2: areaTotalCm2,
@@ -1736,7 +1718,7 @@ function App() {
     irA('inicio-sesion')
   }
 
-  // Tras eliminar la cuenta también se borra la copia local de sus análisis en este navegador
+  // Tras eliminar la cuenta se borra la copia local de este navegador (en el servidor se conservan: baja lógica)
   const cuentaEliminada = () => {
     registros.forEach((registro) => { void eliminarHistorialLocal(registro.id).catch(() => undefined) })
     setRegistros([])
@@ -1927,20 +1909,20 @@ function App() {
             <span className="brand-mark" aria-hidden="true">e</span>
             <span>escala</span>
           </button>
-          <p className="sidebar-caption">LABORATORIO / ESCALA</p>
           <nav className="sidebar-nav" aria-label="Navegación principal">
-            <button className={vista === 'inicio' ? 'active' : ''} onClick={() => irA('inicio')}><span aria-hidden="true">⌂</span>Inicio</button>
-            <button className="sidebar-primary" onClick={abrirAnalisis}><span aria-hidden="true">＋</span>{hayAnalisisEnCurso ? 'Continuar análisis' : 'Nuevo análisis'}</button>
-            <button className={vista === 'historial' || vista === 'detalle' || vista === 'exportacion' ? 'active' : ''} onClick={() => irA('historial')}><span aria-hidden="true">▤</span>Historial</button>
-            <button className={vista === 'estadisticas' ? 'active' : ''} onClick={() => irA('estadisticas')}><span aria-hidden="true">▥</span>Estadísticas</button>
-            <button className={vista === 'tratamientos' ? 'active' : ''} onClick={abrirTratamientos}><span aria-hidden="true">≋</span>Tratamientos</button>
+            {/* Solo la opción de la pantalla actual se pinta en blanco (clase "active" + aria-current) */}
+            <button className={vista === 'inicio' ? 'active' : ''} aria-current={vista === 'inicio' ? 'page' : undefined} onClick={() => irA('inicio')}><span aria-hidden="true">⌂</span>Inicio</button>
+            <button className={VISTAS_NUEVO_ANALISIS.includes(vista) ? 'active' : ''} aria-current={VISTAS_NUEVO_ANALISIS.includes(vista) ? 'page' : undefined} onClick={abrirAnalisis}><span aria-hidden="true">＋</span>{hayAnalisisEnCurso ? 'Continuar análisis' : 'Nuevo análisis'}</button>
+            <button className={vista === 'historial' || vista === 'detalle' || vista === 'exportacion' ? 'active' : ''} aria-current={vista === 'historial' || vista === 'detalle' || vista === 'exportacion' ? 'page' : undefined} onClick={() => irA('historial')}><span aria-hidden="true">▤</span>Historial</button>
+            <button className={vista === 'estadisticas' ? 'active' : ''} aria-current={vista === 'estadisticas' ? 'page' : undefined} onClick={() => irA('estadisticas')}><span aria-hidden="true">▥</span>Estadísticas</button>
+            <button className={vista === 'tratamientos' ? 'active' : ''} aria-current={vista === 'tratamientos' ? 'page' : undefined} onClick={abrirTratamientos}><span aria-hidden="true">≋</span>Tratamientos</button>
           </nav>
           {esAdministrador && (
             <nav className="sidebar-nav sidebar-admin" aria-label="Administración">
               <p className="sidebar-caption sidebar-caption--admin">ADMINISTRACIÓN</p>
-              <button className={vista === 'administracion' ? 'active' : ''} onClick={() => irA('administracion')}>
+              <button className={vista === 'administracion' ? 'active' : ''} aria-current={vista === 'administracion' ? 'page' : undefined} onClick={() => irA('administracion')}>
                 <span aria-hidden="true">✓</span>Administración
-                {pendientesAdmin > 0 && <span className="insignia insignia--lateral" aria-label={`${pendientesAdmin} solicitudes pendientes`}>{pendientesAdmin}</span>}
+                {pendientesAdmin > 0 && <span className="insignia insignia--lateral" aria-label={pendientesAdmin === 1 ? '1 solicitud pendiente' : `${pendientesAdmin} solicitudes pendientes`}>{pendientesAdmin}</span>}
               </button>
             </nav>
           )}
@@ -2021,7 +2003,7 @@ function App() {
       {vista === 'inicio-sesion' && (
         <section className="card auth-card">
           <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
-          <p className="eyebrow">LABORATORIO / ESCALA</p>
+          <p className="eyebrow">Laboratorio / Escala</p>
           <PageHeading title="Inicia sesión" subtitle="Accede a tu laboratorio para continuar." />
           {modoLogin === 'contrasena' ? (
             <form onSubmit={confirmarLogin} onInput={limpiarErrorCampo} noValidate>
@@ -2081,17 +2063,16 @@ function App() {
             }}
           />
           {modoLogin === 'telegram' && !codigoLoginTelegramEnviado && (
-            <small className="auth-nota">Debes confirmar tu correo y vincular y verificar Telegram previamente desde tu perfil.</small>
+            <small className="auth-nota">Para usar esta opción, primero confirma tu correo y vincula y verifica Telegram desde tu perfil.</small>
           )}
           <p className="auth-switch">¿Aún no tienes cuenta? <button className="text-button" onClick={() => irA('registro')}>Crear cuenta</button></p>
-          <small>Tu sesión se mantiene en este navegador hasta que la cierres o expire.</small>
         </section>
       )}
 
       {vista === 'registro' && (
         <section className="card auth-card">
           <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
-          <p className="eyebrow">LABORATORIO / ESCALA</p>
+          <p className="eyebrow">Laboratorio / Escala</p>
           <PageHeading title="Crea tu cuenta" subtitle="Registra tu acceso al laboratorio." />
           <form onSubmit={confirmarRegistro} onInput={limpiarErrorCampo} noValidate>
             {errorAcceso && <div className="notice notice--error" role="alert">{errorAcceso}</div>}
@@ -2118,14 +2099,13 @@ function App() {
           </form>
           <BotonGoogle alRecibir={entrarConGoogle} texto="signup_with" />
           <p className="auth-switch">¿Ya tienes cuenta? <button className="text-button" onClick={() => irA('inicio-sesion')}>Iniciar sesión</button></p>
-          <small>Tu cuenta se guarda en la base de datos de Escala; la contraseña se almacena cifrada.</small>
         </section>
       )}
 
       {vista === 'recuperar-acceso' && (
         <section className="card auth-card">
           <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
-          <p className="eyebrow">LABORATORIO / ESCALA</p>
+          <p className="eyebrow">Laboratorio / Escala</p>
           <PageHeading title="Recupera tu acceso" subtitle="Elige cómo quieres restablecer tu contraseña." />
           {telegramHabilitado && (
             <div className="auth-switch">
@@ -2223,7 +2203,7 @@ function App() {
       {vista === 'nueva-contrasena' && (
         <section className="card auth-card">
           <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
-          <p className="eyebrow">LABORATORIO / ESCALA</p>
+          <p className="eyebrow">Laboratorio / Escala</p>
           <PageHeading title="Elige una nueva contraseña" subtitle="Escríbela dos veces para confirmarla." />
           {TOKEN_RESTABLECER ? (
             <form onSubmit={confirmarNuevaContrasena} onInput={limpiarErrorCampo} noValidate>
@@ -2468,7 +2448,7 @@ function App() {
 
       {vista === 'revision' && vistaPrevia && (
         <>
-          <PageHeading title="Revisión de fotografías" subtitle={`Confirma las ${cantidadFotos} vista(s) complementarias antes de analizar.`} />
+          <PageHeading title="Revisión de fotografías" subtitle={cantidadFotos === 1 ? 'Confirma la fotografía antes de analizar.' : `Confirma las ${cantidadFotos} vistas complementarias antes de analizar.`} />
           <div className="review-layout">
             <section className="card review-card">
               <div className="review-heading"><div><p className="eyebrow">MUESTRA SELECCIONADA</p><h2>{fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {tejido === 'pulpa' ? 'Pulpa' : tejido === 'cascara' ? 'Cáscara' : 'Exterior'}</h2></div><span className="status-pill">{archivos.length} / {cantidadFotos} vistas</span></div>
@@ -2536,7 +2516,7 @@ function App() {
             <h2>Análisis en curso</h2>
             <div className="notice notice--success"><strong>◌ Procesando la imagen</strong><br />El servicio de visión está segmentando fruto y zonas dañadas.</div>
             <div className="progress-track"><span /></div>
-            <p>Espera en esta pantalla o cancela para volver a la revisión de fotografía.</p>
+            <p>Espera en esta pantalla o cancela para volver a la revisión de fotografías.</p>
             <button className="button button--secondary" onClick={() => irA('revision')}>Cancelar y volver a revisión</button>
           </section>
         </>
@@ -2588,8 +2568,8 @@ function App() {
                 <small>El porcentaje se calcula dentro del contorno de cada vista y promedia sus resultados; con dos vistas, cada una aporta el 50 %. Las áreas en píxeles se muestran acumuladas por separado. No reconstruye la superficie 3D ni compensa zonas superpuestas.</small>
               </section>
               <section className="card">
-                <strong>Grado {resultado.grado} · {NIVEL_TEXTO[resultado.nivel]}</strong>
-                <small>Rangos: 0%, 1–10%, 11–25%, 26–50%, 51–75% y 76–100%.</small>
+                <strong>{etiquetaGrado(clasificarGrado(resultado.porcentaje, fruto))}</strong>
+                <small>Escala del {fruto}: {gradosDisponibles(fruto).map((grado) => `${etiquetaGrado(grado)} = ${rangoGrado(grado, fruto)}`).join(' · ')}.</small>
               </section>
               <section className="card">
                 <h2>Áreas físicas</h2>
@@ -2651,8 +2631,8 @@ function App() {
               </div>
             )}
             <p>{objetivoEditor === 'fruto'
-              ? 'Pincel agrega contorno y borrador lo quita. El área de daño se recorta automáticamente al nuevo contorno.'
-              : 'Pincel agrega daño y borrador lo quita. La edición queda limitada al contorno del fruto.'}</p>
+              ? 'El pincel agrega contorno y el borrador lo quita. El área de daño se recorta automáticamente al nuevo contorno.'
+              : 'El pincel agrega daño y el borrador lo quita. La edición queda limitada al contorno del fruto.'}</p>
             <div className="editor-canvas-wrap" style={{ width: `${zoomEditor}%` }}>
               <img src={vistasPrevias[vistaEditor]} alt="Original sin modificar" style={{ display: 'block', width: '100%', height: 'auto' }} />
               <canvas ref={canvasContorno} aria-hidden="true" className="editor-canvas-outline" />
@@ -2762,11 +2742,12 @@ function App() {
           <section className="card filter-card">
             <FiltrosRegistros
               busqueda={busquedaHistorial} onBusqueda={setBusquedaHistorial}
-              fruto={filtroFruto} desde={fechaDesde} hasta={fechaHasta}
-              onFruto={(valor) => { setFiltroFruto(valor); setPaginaHistorial(0) }}
+              fruto={filtroFruto} desde={fechaDesde} hasta={fechaHasta} grado={filtroGrado}
+              onFruto={(valor) => { setFiltroFruto(valor); setFiltroGrado((actual) => gradoValidoPara(actual, valor)); setPaginaHistorial(0) }}
+              onGrado={(valor) => { setFiltroGrado(valor); setPaginaHistorial(0) }}
               onDesde={(valor) => { setFechaDesde(valor); setPaginaHistorial(0) }}
               onHasta={(valor) => { setFechaHasta(valor); setPaginaHistorial(0) }}
-              onLimpiar={() => { setBusquedaHistorial(''); setFiltroFruto('todos'); setFechaDesde(''); setFechaHasta(''); setPaginaHistorial(0) }}
+              onLimpiar={() => { setBusquedaHistorial(''); setFiltroFruto('todos'); setFiltroGrado('todos'); setFechaDesde(''); setFechaHasta(''); setPaginaHistorial(0) }}
             />
           </section>
           <div className="history-results">
@@ -2787,7 +2768,7 @@ function App() {
               <section className="card empty-card">
                 <h2>{registros.length ? 'Sin resultados con estos filtros' : 'Tu primera muestra empieza aquí'}</h2>
                 <p>◉ {registros.length ? 'Ningún análisis coincide' : 'Sin análisis guardados'}</p>
-                <p>{registros.length ? 'Cambia el fruto o el rango de fechas para ver más análisis.' : 'Los resultados reales que guardes aparecerán en este historial.'}</p>
+                <p>{registros.length ? 'Cambia o limpia los filtros para ver más análisis.' : 'Los resultados reales que guardes aparecerán en este historial.'}</p>
               </section>
             )}
           </div>
@@ -2889,7 +2870,7 @@ function App() {
 
       {vista === 'detalle' && seleccionado && (
         <>
-          <PageHeading title="Detalle de registro" subtitle={`Muestra ${etiquetaDe(seleccionado)} · ${fechaLegible(seleccionado)}`} />
+          <PageHeading title="Detalle del registro" subtitle={`Muestra ${etiquetaDe(seleccionado)} · ${fechaLegible(seleccionado)}`} />
           <div className="detail-layout">
             <section className="card detail-images">
               <h2>{seleccionado.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {seleccionado.tipoTejido === 'pulpa' ? 'Pulpa' : seleccionado.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</h2>
@@ -2955,9 +2936,10 @@ function App() {
           <section className="card filter-card">
             <FiltrosRegistros
               busqueda={busquedaEstadisticas} onBusqueda={setBusquedaEstadisticas}
-              fruto={estFruto} desde={estDesde} hasta={estHasta}
-              onFruto={setEstFruto} onDesde={setEstDesde} onHasta={setEstHasta}
-              onLimpiar={() => { setBusquedaEstadisticas(''); setEstFruto('todos'); setEstDesde(''); setEstHasta('') }}
+              fruto={estFruto} desde={estDesde} hasta={estHasta} grado={estGrado}
+              onFruto={(valor) => { setEstFruto(valor); setEstGrado((actual) => gradoValidoPara(actual, valor)) }}
+              onGrado={setEstGrado} onDesde={setEstDesde} onHasta={setEstHasta}
+              onLimpiar={() => { setBusquedaEstadisticas(''); setEstFruto('todos'); setEstGrado('todos'); setEstDesde(''); setEstHasta('') }}
             />
           </section>
           {estadisticas.total ? (
@@ -2988,10 +2970,10 @@ function App() {
                 ))}
               </section>
               <section className="card">
-                <h2>Muestras por nivel de daño</h2>
-                {estadisticas.porNivel.map(({ nivel, cantidad }) => (
-                  <div className="stat-row" key={nivel}>
-                    <span className={`level level--${nivel}`}>● {NIVEL_TEXTO[nivel]}</span>
+                <h2>Muestras por grado de daño</h2>
+                {estadisticas.porGrado.map(({ grado, cantidad }) => (
+                  <div className="stat-row" key={grado} title={estFruto === 'todos' ? `Jitomate: ${rangoGrado(grado, 'jitomate')}${grado <= GRADO_MAXIMO.aguacate ? ` · Aguacate: ${rangoGrado(grado, 'aguacate')}` : ''}` : rangoGrado(grado, estFruto)}>
+                    <span className={`level level--tono-${estFruto === 'todos' ? Math.min(grado, 5) : tonoGrado(grado, estFruto)}`}>● {etiquetaGrado(grado)}</span>
                     <strong>{cantidad}</strong>
                     <div className="result-bar"><span style={{ width: `${100 * cantidad / estadisticas.total}%` }} /></div>
                   </div>
@@ -3001,7 +2983,7 @@ function App() {
           ) : (
             <section className="card empty-card">
               <h2>{registros.length ? 'Sin datos con estos filtros' : 'Aún no hay estadísticas'}</h2>
-              <p>{registros.length ? 'Cambia el fruto o el rango de fechas.' : 'Guarda tu primer análisis para ver el resumen aquí.'}</p>
+              <p>{registros.length ? 'Cambia o limpia los filtros.' : 'Guarda tu primer análisis para ver el resumen aquí.'}</p>
             </section>
           )}
         </>
@@ -3071,7 +3053,7 @@ function App() {
           <section className="card">
             <div className="notice notice--error"><strong>Tu fotografía sigue disponible.</strong><br />{mensajeError}</div>
             <Fruta fruto={fruto} src={vistaPrevia ?? undefined} alt="Fotografía conservada para volver a intentar" />
-            <p>Comprueba que la API esté iniciada y que tu dispositivo siga conectado a la red.</p>
+            <p>Comprueba que tu dispositivo siga conectado a internet; si el problema continúa, el servidor de Escala podría no estar disponible.</p>
             <button className="button button--primary" disabled={cargando} onClick={() => void analizar()}>Reintentar análisis</button>
             <button className="button button--secondary" onClick={() => irA('revision')}>Volver a revisar la fotografía</button>
             <button className="button button--secondary" onClick={() => irA('inicio')}>Cancelar</button>
@@ -3086,7 +3068,7 @@ function App() {
             subtitle={mensajeError.includes('seleccionaste') ? `Elegiste ${fruto}, pero ${vistasPrevias.length > 1 ? (vistasConError.length > 1 ? 'las vistas ' + vistasConError.map((i) => i + 1).join(' y ') + ' parecen' : 'la vista ' + ((vistasConError[0] ?? 0) + 1) + ' parece') : 'la foto parece'} de otro fruto.` : 'No hay un resultado disponible para esta muestra.'}
           />
           <section className="card"><h2>{mensajeError.includes('seleccionaste') ? (vistasConError.length > 1 ? 'Fotografías que no coinciden' : 'Fotografía que no coincide') : 'Fotografía disponible'}</h2>{fotosConError('Fotografía disponible para reintentar')}<small>La imagen se conserva en esta vista.</small></section>
-          <section className="card"><h2>No se pudo procesar</h2><div className="notice notice--error"><strong>{mensajeError.includes('seleccionaste') ? 'El fruto no coincide con la selección' : 'El análisis no se completó'}</strong><br />{mensajeError || 'Intenta analizarla de nuevo o revisa que la imagen tenga buena iluminación.'}</div><small>No se muestran porcentajes ni niveles porque no hay un resultado. No se guardó un análisis.</small>{mensajeError.includes('seleccionaste') ? (<><button className="button button--primary" onClick={() => irA('captura')}>Cambiar de fruto</button><button className="button button--secondary" onClick={repetirCaptura}>Repetir captura</button></>) : (<><button className="button button--primary" disabled={cargando} onClick={() => void analizar()}>Reintentar análisis</button><button className="button button--secondary" onClick={() => irA('captura')}>Volver a revisión</button><button className="button button--secondary" onClick={() => irA('captura')}>Repetir captura</button></>)}</section>
+          <section className="card"><h2>No se pudo procesar</h2><div className="notice notice--error"><strong>{mensajeError.includes('seleccionaste') ? 'El fruto no coincide con la selección' : 'El análisis no se completó'}</strong><br />{mensajeError || 'Intenta analizarla de nuevo o revisa que la imagen tenga buena iluminación.'}</div><small>No se muestran porcentajes ni grados porque no hay un resultado. No se guardó un análisis.</small>{mensajeError.includes('seleccionaste') ? (<><button className="button button--primary" onClick={() => irA('captura')}>Cambiar de fruto</button><button className="button button--secondary" onClick={repetirCaptura}>Repetir captura</button></>) : (<><button className="button button--primary" disabled={cargando} onClick={() => void analizar()}>Reintentar análisis</button><button className="button button--secondary" onClick={() => irA('captura')}>Volver a revisión</button><button className="button button--secondary" onClick={() => irA('captura')}>Repetir captura</button></>)}</section>
         </>
       )}
 
@@ -3136,7 +3118,7 @@ function App() {
           <button className={vista === 'estadisticas' ? 'active' : ''} onClick={() => irA('estadisticas')}><span aria-hidden="true">▥</span>Datos</button>
           <button className={vista === 'tratamientos' ? 'active' : ''} onClick={abrirTratamientos}><span aria-hidden="true">≋</span>Tratam.</button>
           {esAdministrador && (
-            <button className={vista === 'administracion' ? 'active' : ''} onClick={() => irA('administracion')}>
+            <button className={vista === 'administracion' ? 'active' : ''} aria-current={vista === 'administracion' ? 'page' : undefined} onClick={() => irA('administracion')}>
               <span aria-hidden="true">✓</span>Admin{pendientesAdmin > 0 && <span className="insignia insignia--movil" aria-hidden="true">{pendientesAdmin}</span>}
             </button>
           )}
@@ -3147,12 +3129,20 @@ function App() {
 }
 
 // Filtra por fruto y por rango de fechas (inclusive); las fechas llegan como AAAA-MM-DD
-function filtrarRegistros(registros: Registro[], fruto: 'todos' | Fruto, desde: string, hasta: string, busqueda: string) {
+type FiltroGrado = 'todos' | number
+
+// Si el grado elegido no existe en la escala del fruto nuevo (p. ej. Grado 5 al pasar a Aguacate), vuelve a "Todos"
+function gradoValidoPara(grado: FiltroGrado, fruto: 'todos' | Fruto): FiltroGrado {
+  return grado === 'todos' || gradosDisponibles(fruto).includes(grado) ? grado : 'todos'
+}
+
+function filtrarRegistros(registros: Registro[], fruto: 'todos' | Fruto, desde: string, hasta: string, busqueda: string, grado: FiltroGrado = 'todos') {
   const inicio = desde ? new Date(`${desde}T00:00:00`).getTime() : 0
   const fin = hasta ? new Date(`${hasta}T23:59:59.999`).getTime() : Infinity
   const consulta = busqueda.trim().toLocaleLowerCase()
   return registros.filter((registro) => (
     (fruto === 'todos' || registro.fruto === fruto)
+    && (grado === 'todos' || gradoDe(registro) === grado)
     && (!registro.fechaMs || (registro.fechaMs >= inicio && registro.fechaMs <= fin))
     && (!consulta || [
       registro.etiqueta,
@@ -3165,10 +3155,12 @@ function filtrarRegistros(registros: Registro[], fruto: 'todos' | Fruto, desde: 
   ))
 }
 
-function FiltrosRegistros({ busqueda, onBusqueda, fruto, desde, hasta, onFruto, onDesde, onHasta, onLimpiar }: {
+function FiltrosRegistros({ busqueda, onBusqueda, fruto, grado, desde, hasta, onFruto, onGrado, onDesde, onHasta, onLimpiar }: {
   busqueda: string
   onBusqueda: (valor: string) => void
   fruto: 'todos' | Fruto
+  grado: FiltroGrado
+  onGrado: (valor: FiltroGrado) => void
   desde: string
   hasta: string
   onFruto: (valor: 'todos' | Fruto) => void
@@ -3177,7 +3169,7 @@ function FiltrosRegistros({ busqueda, onBusqueda, fruto, desde, hasta, onFruto, 
   onLimpiar: () => void
 }) {
   const rangoInvalido = Boolean(desde && hasta && desde > hasta)
-  const hayFiltros = Boolean(busqueda || fruto !== 'todos' || desde || hasta)
+  const hayFiltros = Boolean(busqueda || fruto !== 'todos' || grado !== 'todos' || desde || hasta)
   return (
     <div className="filters-row">
       <label>Etiqueta del fruto
@@ -3187,6 +3179,16 @@ function FiltrosRegistros({ busqueda, onBusqueda, fruto, desde, hasta, onFruto, 
       <label>Fecha final <input type="date" value={hasta} min={desde || undefined} onChange={(e) => onHasta(e.target.value)} aria-label="Fecha final" /></label>
       {rangoInvalido && <small className="field-message field-message--error">La fecha inicial no puede ser posterior a la final.</small>}
       <label>Fruto <select value={fruto} onChange={(e) => onFruto(e.target.value as 'todos' | Fruto)} aria-label="Filtrar por fruto"><option value="todos">Todos los frutos</option><option value="jitomate">Jitomate</option><option value="aguacate">Aguacate</option></select></label>
+      <label>Grado de daño
+        <select value={grado} onChange={(e) => onGrado(e.target.value === 'todos' ? 'todos' : Number(e.target.value))} aria-label="Filtrar por grado de daño">
+          <option value="todos">Todos los grados</option>
+          {gradosDisponibles(fruto).map((opcion) => (
+            <option key={opcion} value={opcion} title={fruto === 'todos' ? undefined : rangoGrado(opcion, fruto)}>
+              {etiquetaGrado(opcion)}{fruto === 'todos' ? '' : ` (${rangoGrado(opcion, fruto)})`}
+            </option>
+          ))}
+        </select>
+      </label>
       {hayFiltros && <button className="button button--secondary" type="button" onClick={onLimpiar}>Limpiar filtros</button>}
     </div>
   )
@@ -3239,7 +3241,7 @@ function ResultadosObtenidos({ registro, onGuardar }: { registro: Registro; onGu
         </>
       ) : (
         <>
-          <p className="helper-text">Aún no registras resultados para esta muestra. Escribe aquí lo que observaste después de aplicar el tratamiento.</p>
+          <p className="helper-text">Aún no has registrado resultados para esta muestra. Escribe aquí lo que observaste después de aplicar el tratamiento.</p>
           <button className="button button--primary" type="button" onClick={() => setEditando(true)} disabled={!registro.serverId}>Registrar resultados</button>
           {!registro.serverId && <small className="field-message">Disponible cuando el análisis esté guardado en el servidor.</small>}
         </>
@@ -3340,7 +3342,7 @@ function RecordCard({
     <article className="card record-card">
       <button className="record-main" onClick={onClick}>
         <Fruta fruto={registro.fruto} src={registro.imagen} alt="" />
-        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)}</strong><span className="record-badges"><span className={`damage-badge damage-badge--${registro.nivel}`}>Daño {registro.porcentaje.toFixed(2)} %</span><span className={`level-pill level-pill--${registro.nivel}`}>{NIVEL_TEXTO[registro.nivel]}</span></span><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small><strong>Etiqueta:</strong> {etiquetaDe(registro)}</small><small>Tratamiento: {registro.tratamientoNombre ?? 'Sin especificar'} · {registro.temperaturaC === null || registro.temperaturaC === undefined ? 'Temperatura no registrada' : `${registro.temperaturaC} °C`} · {registro.diasAlmacenamiento === null || registro.diasAlmacenamiento === undefined ? 'Días no registrados' : `${registro.diasAlmacenamiento} días`}</small><small>{fechaLegible(registro)}</small></span>
+        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {etiquetaGrado(gradoDe(registro))}</strong><span className="record-badges"><span className={`damage-badge damage-badge--tono-${tonoGrado(gradoDe(registro), registro.fruto)}`} title={`${etiquetaGrado(gradoDe(registro))}: ${rangoGrado(gradoDe(registro), registro.fruto)}`}>Daño {registro.porcentaje.toFixed(2)} %</span></span><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small><strong>Etiqueta:</strong> {etiquetaDe(registro)}</small><small>Tratamiento: {registro.tratamientoNombre ?? 'Sin especificar'} · {registro.temperaturaC === null || registro.temperaturaC === undefined ? 'Temperatura no registrada' : `${registro.temperaturaC} °C`} · {registro.diasAlmacenamiento === null || registro.diasAlmacenamiento === undefined ? 'Días no registrados' : `${registro.diasAlmacenamiento} días`}</small><small>{fechaLegible(registro)}</small></span>
       </button>
       <div className="record-actions">
         <button className="button button--detail" onClick={onClick}>Ver detalle</button>
@@ -3351,7 +3353,7 @@ function RecordCard({
 }
 
 function ResultMetric({ registro }: { registro: Registro }) {
-  return <section className="card result-metric"><span>Daño sobre superficie visible</span><strong>{registro.porcentaje.toFixed(2)} %</strong><div className="result-bar"><span style={{ width: `${Math.min(registro.porcentaje, 100)}%` }} /></div><p>Grado {registro.grado ?? clasificarGrado(registro.porcentaje, registro.fruto)} · {NIVEL_TEXTO[registro.nivel]}</p></section>
+  return <section className="card result-metric"><span>Daño sobre superficie visible</span><strong>{registro.porcentaje.toFixed(2)} %</strong><div className="result-bar"><span style={{ width: `${Math.min(registro.porcentaje, 100)}%` }} /></div><p title={rangoGrado(gradoDe(registro), registro.fruto)}>{etiquetaGrado(gradoDe(registro))}</p></section>
 }
 
 export default App

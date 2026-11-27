@@ -1,11 +1,15 @@
-"""Clasificación compartida de porcentajes de daño.
+"""Clasificación del daño: única fuente de verdad del grado en el backend.
 
-Cada fruto tiene su propia escala de severidad:
+El grado se calcula siempre a partir del fruto y del porcentaje de daño, con límites continuos
+(sin huecos entre rangos, aunque el porcentaje tenga decimales):
 
-- Jitomate (6 grados): 0 %, 1-10 %, 11-25 %, 26-50 %, 51-75 %, 76-100 %.
-- Aguacate (5 grados): 0 %, 1-25 %, 26-50 %, 51-75 %, 76-100 %.
+- Jitomate (Grado 0 a 5): = 0 → 0 · (0, 10] → 1 · (10, 25] → 2 · (25, 50] → 3 · (50, 75] → 4 · (75, 100] → 5
+- Aguacate (Grado 0 a 4): = 0 → 0 · (0, 25] → 1 · (25, 50] → 2 · (50, 75] → 3 · (75, 100] → 4
 
-Si no se indica el fruto se usa la escala del jitomate, como hasta ahora.
+Antes de comparar, el porcentaje se acota a [0, 100] y se redondea a 2 decimales, la misma
+precisión con la que se guarda (`NUMERIC(5,2)`) y se muestra: así el grado siempre coincide con el
+porcentaje que ve el investigador. El frontend replica esta función en `src/dominio/grados.ts`.
+Si no se indica el fruto se usa la escala del jitomate.
 """
 import math
 
@@ -14,14 +18,22 @@ LIMITES_GRADO = {
     "jitomate": (10, 25, 50, 75),
     "aguacate": (25, 50, 75),
 }
+GRADO_MAXIMO = {fruto: len(limites) + 1 for fruto, limites in LIMITES_GRADO.items()}
 
 
-def _redondear(porcentaje: float) -> float:
-    return math.floor(min(100, max(0, porcentaje)) * 100 + 0.5) / 100
+def normalizar_porcentaje(porcentaje: float) -> float:
+    """Acota a [0, 100] (valores inválidos cuentan como 0) y redondea a 2 decimales."""
+    try:
+        valor = float(porcentaje)
+    except (TypeError, ValueError):
+        return 0.0
+    if math.isnan(valor):
+        return 0.0
+    return math.floor(min(100.0, max(0.0, valor)) * 100 + 0.5) / 100
 
 
 def clasificar_grado(porcentaje: float, fruto: str | None = None) -> int:
-    valor = _redondear(porcentaje)
+    valor = normalizar_porcentaje(porcentaje)
     if valor == 0:
         return 0
     limites = LIMITES_GRADO.get(fruto or "jitomate", LIMITES_GRADO["jitomate"])
@@ -32,11 +44,8 @@ def clasificar_grado(porcentaje: float, fruto: str | None = None) -> int:
 
 
 def clasificar_nivel(porcentaje: float, fruto: str | None = None) -> str:
-    """Nivel textual: sano, leve, moderado o severo.
-
-    Jitomate: grados 1-2 leve, 3 moderado, 4-5 severo.
-    Aguacate: grado 1 leve, 2 moderado, 3-4 severo.
-    """
+    """Dato interno heredado (columna `analisis.nivel`). Ya no se muestra en la plataforma:
+    la escala oficial es el grado. Se conserva porque la columna es obligatoria en la base."""
     grado = clasificar_grado(porcentaje, fruto)
     if grado == 0:
         return "sano"

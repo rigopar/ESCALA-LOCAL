@@ -128,13 +128,9 @@ def _crear_usuario_con_analisis(motor, correo="doc@ej.com", cantidad=2):
         return u.id
 
 
-def _eliminar(c, correo, conservar, monkeypatch):
-    import perfil
-    monkeypatch.setattr(perfil, "eliminar_objetos", lambda rutas: None)
-    monkeypatch.setattr(perfil, "verificar_configuracion", lambda: None)
+def _eliminar(c, correo):
     t = c.post("/api/auth/login", json={"correo": correo, "contrasena": CLAVE}).json()["access_token"]
-    return c.post("/api/perfil/eliminar", json={"contrasena": CLAVE, "conservar_analisis": conservar},
-                  headers={"Authorization": f"Bearer {t}"})
+    return c.post("/api/perfil/eliminar", json={"contrasena": CLAVE}, headers={"Authorization": f"Bearer {t}"})
 
 
 def _contar(motor, filtro=None):
@@ -146,36 +142,38 @@ def _contar(motor, filtro=None):
         return len(s.scalars(consulta).all())
 
 
-def test_eliminar_cuenta_conservando_analisis_los_pasa_al_archivo(api, monkeypatch):
+def test_eliminar_cuenta_es_baja_logica_y_sus_analisis_llegan_al_archivo(api):
     c, motor, _ = api
     _crear_usuario_con_analisis(motor)
-    r = _eliminar(c, "doc@ej.com", True, monkeypatch)
+    r = _eliminar(c, "doc@ej.com")
     assert r.status_code == 204, r.text
-    assert _estado(motor, "doc@ej.com") is None
-    assert _contar(motor) == 2
+    assert _estado(motor, "doc@ej.com") == "aprobada"   # el registro sigue en la base
+    assert _contar(motor) == 2                          # y sus análisis también
     h = _login_admin(c)
     archivo = c.get("/api/admin/archivo", headers=h).json()
     assert archivo["total"] == 2
-    assert "usuario" not in str(archivo).lower() and "doc@ej.com" not in str(archivo)
+    assert all(e["cuenta_eliminada"] for e in archivo["elementos"])
+    assert "doc@ej.com" not in str(archivo)   # el archivo no muestra el correo
+    # la cuenta dada de baja no aparece entre las solicitudes
+    assert all(x["correo"] != "doc@ej.com" for x in c.get("/api/admin/solicitudes?estado=aprobada", headers=h).json())
     # nadie puede iniciar sesión con la cuenta del archivo
     r = c.post("/api/auth/login", json={"correo": administracion.CORREO_ARCHIVO, "contrasena": CLAVE})
     assert r.status_code in (401, 403)
-    # y no aparece entre las solicitudes aprobadas
-    assert all(x["correo"] != administracion.CORREO_ARCHIVO for x in c.get("/api/admin/solicitudes?estado=aprobada", headers=h).json())
 
 
-def test_eliminar_cuenta_sin_conservar_borra_todo(api, monkeypatch):
+def test_un_campo_conservar_analisis_antiguo_se_ignora(api):
     c, motor, _ = api
     _crear_usuario_con_analisis(motor)
-    assert _eliminar(c, "doc@ej.com", False, monkeypatch).status_code == 204
-    assert _contar(motor) == 0
-    assert c.get("/api/admin/archivo", headers=_login_admin(c)).json()["total"] == 0
+    t = c.post("/api/auth/login", json={"correo": "doc@ej.com", "contrasena": CLAVE}).json()["access_token"]
+    r = c.post("/api/perfil/eliminar", json={"contrasena": CLAVE, "conservar_analisis": False},
+               headers={"Authorization": f"Bearer {t}"})
+    assert r.status_code == 204 and _contar(motor) == 2
 
 
-def test_excel_del_archivo_y_permisos(api, monkeypatch):
+def test_excel_del_archivo_y_permisos(api):
     c, motor, _ = api
     _crear_usuario_con_analisis(motor)
-    _eliminar(c, "doc@ej.com", True, monkeypatch)
+    _eliminar(c, "doc@ej.com")
     h = _login_admin(c)
     r = c.get("/api/admin/archivo/excel", headers=h)
     assert r.status_code == 200 and r.content[:2] == b"PK"
@@ -183,6 +181,22 @@ def test_excel_del_archivo_y_permisos(api, monkeypatch):
     _crear_usuario_con_analisis(motor, "otro@ej.com", 0)
     t = c.post("/api/auth/login", json={"correo": "otro@ej.com", "contrasena": CLAVE}).json()["access_token"]
     assert c.get("/api/admin/archivo", headers={"Authorization": f"Bearer {t}"}).status_code == 403
+
+
+def test_fecha_de_decision_de_la_solicitud(api, monkeypatch):
+    c, motor, _ = api
+    monkeypatch.setenv("ESCALA_REQUIERE_APROBACION", "true")
+    c.post("/api/auth/google", json={"credencial": _token()})
+    h = _login_admin(c)
+    pendiente = c.get("/api/admin/solicitudes?estado=pendiente", headers=h).json()[0]
+    assert pendiente["estado_actualizado_en"] is None
+    aprobada = c.post(f"/api/admin/usuarios/{pendiente['id']}/aprobar", headers=h).json()
+    assert aprobada["estado_actualizado_en"] is not None
+    # aprobar otra vez no cambia la fecha
+    otra_vez = c.post(f"/api/admin/usuarios/{pendiente['id']}/aprobar", headers=h).json()
+    assert otra_vez["estado_actualizado_en"] == aprobada["estado_actualizado_en"]
+    rechazada = c.post(f"/api/admin/usuarios/{pendiente['id']}/rechazar", headers=h).json()
+    assert rechazada["estado_actualizado_en"] != aprobada["estado_actualizado_en"] or rechazada["estado"] == "rechazada"
 
 
 def test_resumen_cuenta_las_pendientes(api):

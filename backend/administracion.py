@@ -14,12 +14,13 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import Response
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from correo import enviar_correo
 from database import get_db
+from clasificacion import clasificar_grado
 from exportacion import MIME_XLSX, ZONA, FilaExportacion, generar_libro
 from models import Analisis, Usuario
 from schemas import AnalisisArchivo, ArchivoSalida, Error, ResumenAdmin, SolicitudSalida
@@ -99,7 +100,8 @@ def _avisar_decision(tareas: BackgroundTasks, usuario: Usuario, aprobada: bool) 
 )
 def resumen(_admin: Usuario = Depends(requiere_administrador), db: Session = Depends(get_db)):
     pendientes = db.scalar(
-        select(func.count()).select_from(Usuario).where(Usuario.estado == "pendiente")
+        select(func.count()).select_from(Usuario)
+        .where(Usuario.estado == "pendiente", Usuario.eliminado_en.is_(None))
     ) or 0
     return ResumenAdmin(pendientes=pendientes)
 
@@ -118,18 +120,25 @@ def listar_solicitudes(
     if estado not in ESTADOS_LISTA:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "El estado debe ser pendiente, aprobada o rechazada.")
     return db.scalars(
-        select(Usuario).where(Usuario.estado == estado, func.lower(Usuario.correo) != CORREO_ARCHIVO).order_by(Usuario.fecha_registro.desc(), Usuario.id.desc())
+        # Las cuentas dadas de baja no son solicitudes: se ocultan de las tres listas
+        select(Usuario).where(
+            Usuario.estado == estado,
+            Usuario.eliminado_en.is_(None),
+            func.lower(Usuario.correo) != CORREO_ARCHIVO,
+        ).order_by(Usuario.fecha_registro.desc(), Usuario.id.desc())
     ).all()
 
 
 def _decidir(db: Session, tareas: BackgroundTasks, usuario_id: int, estado: str) -> Usuario:
     usuario = db.get(Usuario, usuario_id)
-    if usuario is None:
+    if usuario is None or usuario.eliminado_en is not None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No existe esa cuenta.")
     if usuario.rol == "administrador" and estado != "aprobada":
         raise HTTPException(status.HTTP_409_CONFLICT, "No se puede rechazar a un administrador.")
     cambio = usuario.estado != estado
     usuario.estado = estado
+    if cambio:
+        usuario.estado_actualizado_en = datetime.now(timezone.utc)
     db.commit()
     db.refresh(usuario)
     if cambio:
@@ -193,12 +202,15 @@ def obtener_o_crear_archivo(db: Session) -> Usuario:
 
 
 def _filtro_archivo(db: Session):
+    """Análisis del archivo: los que se dejaron al laboratorio antes de CC-041 y los de cuentas
+    dadas de baja (baja lógica), que conservan sus análisis."""
     archivo = db.scalar(select(Usuario.id).where(func.lower(Usuario.correo) == CORREO_ARCHIVO))
-    return Analisis.usuario_id == (archivo if archivo is not None else -1)
+    de_bajas = select(Usuario.id).where(Usuario.eliminado_en.is_not(None))
+    return or_(Analisis.usuario_id == (archivo if archivo is not None else -1), Analisis.usuario_id.in_(de_bajas))
 
 
 def _opciones():
-    return (selectinload(Analisis.detalle), selectinload(Analisis.tratamiento))
+    return (selectinload(Analisis.detalle), selectinload(Analisis.tratamiento), selectinload(Analisis.usuario))
 
 
 @router.get(
@@ -222,7 +234,8 @@ def listar_archivo(
     return ArchivoSalida(total=total, pagina=pagina, elementos=[
         AnalisisArchivo(
             id=r.id, fecha=r.fecha, fruto=r.tipo_fruto, nivel=r.nivel,
-            grado=r.detalle.grado if r.detalle else None,
+            grado=clasificar_grado(float(r.porcentaje_danio), r.tipo_fruto),
+            cuenta_eliminada=r.usuario is not None and r.usuario.eliminado_en is not None,
             tipo_tejido=r.detalle.tipo_tejido if r.detalle else None,
             porcentaje=float(r.porcentaje_danio),
             tratamiento=r.tratamiento.nombre if r.tratamiento else None,
@@ -252,7 +265,7 @@ def exportar_archivo(_admin: Usuario = Depends(requiere_administrador), db: Sess
             comentario_tratamiento=r.comentario_tratamiento, resultados=r.resultados,
             temperatura_c=float(r.temperatura_c) if r.temperatura_c is not None else None,
             dias_almacenamiento=r.dias_almacenamiento, porcentaje=float(r.porcentaje_danio),
-            grado=r.detalle.grado if r.detalle else None,
+            grado=clasificar_grado(float(r.porcentaje_danio), r.tipo_fruto),
             fecha_ms=int(r.fecha.astimezone(timezone.utc).timestamp() * 1000),
         ) for r in registros
     ]

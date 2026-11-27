@@ -15,16 +15,14 @@ import cv2
 import numpy as np
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import delete, select, update
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
-from administracion import obtener_o_crear_archivo
-from analisis import _rutas_objetos
 from auth import CORREO_REPETIDO, MAX_INTENTOS, MINUTOS_BLOQUEO, _bloqueado, _buscar_por_correo, _enviar_verificacion
 from correo import enviar_correo, smtp_configurado
 from database import get_db
-from models import Analisis, TokenRecuperacion, Usuario, VerificacionCelular, VerificacionTelegram
+from models import TokenRecuperacion, Usuario, VerificacionCelular, VerificacionTelegram
 from schemas import (
     CambioContrasenaEntrada, CambioCorreoEntrada, CambioCorreoSalida, CanalCelularEntrada,
     CodigoCelularSalida, ConfirmarVerificacionCelularEntrada, EliminarCuentaEntrada,
@@ -34,7 +32,7 @@ from schemas import (
     TelegramEstadoSalida, TelegramVinculoSalida,
 )
 from seguridad import cifrar_contrasena, crear_token, get_usuario_actual, minutos_expiracion, verificar_contrasena
-from storage import crear_urls_firmadas, eliminar_objetos, subir_objeto, verificar_configuracion
+from storage import crear_urls_firmadas, eliminar_objetos, subir_objeto
 import verificaciones_celular as otp
 import verificaciones_telegram as otp_telegram
 import telegram_bot
@@ -418,42 +416,32 @@ def cambiar_contrasena(
     )
 
 
-@router.post("/eliminar", status_code=status.HTTP_204_NO_CONTENT, summary="Eliminar la cuenta",
-             responses={**ERRORES_CONTRASENA, 503: {"model": Error, "description": "Storage no configurado"}})
+@router.post("/eliminar", status_code=status.HTTP_204_NO_CONTENT, summary="Eliminar la cuenta (baja lógica)",
+             responses=ERRORES_CONTRASENA)
 async def eliminar_cuenta(
     datos: EliminarCuentaEntrada,
     usuario: Usuario = Depends(get_usuario_actual),
     db: Session = Depends(get_db),
 ):
-    """Borra la cuenta, todos sus análisis, sus fotos y su foto de perfil. No se puede deshacer.
-    Los tratamientos del catálogo no se borran: son compartidos."""
+    """Baja lógica (CC-041): la cuenta queda desactivada (`activo = false`, `eliminado_en`) y ya no
+    puede iniciar sesión; los tokens emitidos antes dejan de valer en la siguiente petición.
+    No se borra el registro, ni sus análisis, fotos, tratamientos o relaciones: los análisis pasan a
+    verse en el Archivo del laboratorio de los administradores."""
     _confirmar_contrasena(db, usuario, datos.contrasena)
-    registros = db.scalars(
-        select(Analisis).where(Analisis.usuario_id == usuario.id).options(selectinload(Analisis.vistas))
-    ).all()
-    conservar = datos.conservar_analisis and bool(registros)
-    rutas = [] if conservar else [ruta for registro in registros for ruta in _rutas_objetos(registro)]
-    if rutas:   # si Storage no responde se avisa antes de borrar, para no dejar fotos sin dueño
-        await run_in_threadpool(verificar_configuracion)
-
-    if conservar:
-        # Los análisis (y sus fotos) pasan al Archivo del laboratorio: ya no llevan el nombre ni el correo
-        archivo = obtener_o_crear_archivo(db)
-        db.execute(update(Analisis).where(Analisis.usuario_id == usuario.id).values(usuario_id=archivo.id))
-    else:
-        for registro in registros:
-            db.delete(registro)
-    db.execute(delete(TokenRecuperacion).where(TokenRecuperacion.usuario_id == usuario.id))
-    usuario_id = usuario.id
-    db.expire_all()
-    db.delete(db.get(Usuario, usuario_id))
+    ahora = datetime.now(timezone.utc)
+    usuario.activo = False
+    usuario.eliminado_en = ahora
+    # Libera los canales de acceso para que nadie entre con ellos ni bloqueen una cuenta nueva
+    usuario.telegram_chat_id = None
+    usuario.telegram_link_hash = None
+    usuario.telegram_link_expires_at = None
+    usuario.celular_verificado_en = None
+    db.execute(
+        update(TokenRecuperacion)
+        .where(TokenRecuperacion.usuario_id == usuario.id, TokenRecuperacion.usado_en.is_(None))
+        .values(usado_en=ahora)
+    )
     db.commit()
-
-    try:
-        await run_in_threadpool(eliminar_objetos, [*rutas, ruta_foto(usuario_id)])
-    except HTTPException:
-        # La cuenta ya no existe; los archivos que queden se pueden limpiar desde Supabase
-        log.warning("No se pudieron borrar los archivos de la cuenta eliminada %s.", usuario_id)
 
 
 # --- Foto ---------------------------------------------------------------------

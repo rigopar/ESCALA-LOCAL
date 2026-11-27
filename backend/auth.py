@@ -25,7 +25,8 @@ from schemas import (
 )
 from seguridad import (
     HASH_FICTICIO, cifrar_contrasena, crear_token, crear_token_verificacion, get_usuario_actual,
-    HORAS_VERIFICACION, leer_token_verificacion, minutos_expiracion, verificar_contrasena,
+    HORAS_VERIFICACION, CUENTA_ELIMINADA, leer_token_verificacion, mensaje_cuenta_inactiva, minutos_expiracion,
+    verificar_contrasena,
 )
 import verificaciones_celular as otp
 import verificaciones_telegram as otp_telegram
@@ -111,7 +112,7 @@ def _exigir_aprobada(usuario: Usuario) -> None:
 def _bloqueado(minutos: int) -> HTTPException:
     return HTTPException(
         status.HTTP_429_TOO_MANY_REQUESTS,
-        f"Demasiados intentos fallidos. Intente de nuevo en {minutos} minuto(s).",
+        f"Demasiados intentos fallidos. Inténtalo de nuevo en {minutos} {'minuto' if minutos == 1 else 'minutos'}.",
         headers={"Retry-After": str(minutos * 60)},
     )
 
@@ -127,8 +128,10 @@ def _bloqueado(minutos: int) -> HTTPException:
 def registro(datos: RegistroEntrada, tareas: BackgroundTasks, db: Session = Depends(get_db)):
     """Crea una cuenta con rol `usuario`. La contraseña se guarda cifrada con bcrypt.
     La cuenta queda pendiente hasta que la persona abra el enlace que se le envía por correo."""
-    if _buscar_por_correo(db, datos.correo) is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, CORREO_REPETIDO)
+    existente = _buscar_por_correo(db, datos.correo)
+    if existente is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            CUENTA_ELIMINADA if existente.eliminado_en is not None else CORREO_REPETIDO)
 
     usuario = Usuario(
         nombre=datos.nombre,
@@ -196,7 +199,7 @@ def login(datos: LoginEntrada, db: Session = Depends(get_db)):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, CREDENCIALES_INCORRECTAS)
 
     if not usuario.activo:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "La cuenta está desactivada.")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, mensaje_cuenta_inactiva(usuario))
 
     # Se avisa solo después de acertar la contraseña, para no revelar qué correos existen
     if not usuario.verificado:
@@ -374,7 +377,7 @@ def login_google(datos: GoogleEntrada, tareas: BackgroundTasks, db: Session = De
         avisar_solicitud(tareas, db, usuario)
         return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content={"detail": SOLICITUD_ENVIADA}, background=tareas)
     if not usuario.activo:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "La cuenta está desactivada.")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, mensaje_cuenta_inactiva(usuario))
     _exigir_aprobada(usuario)
     if not usuario.verificado:   # Google ya confirmó el correo
         usuario.correo_verificado_en = datetime.now(timezone.utc)

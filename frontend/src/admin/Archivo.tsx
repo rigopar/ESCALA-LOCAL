@@ -1,10 +1,12 @@
-// Pantalla "Archivo" (solo administradores): análisis que dejaron las personas que eliminaron su cuenta.
+// Pantalla "Archivo" (solo administradores): análisis de cuentas dadas de baja (baja lógica, CC-041)
+// y los que se dejaron al laboratorio antes de ese cambio. No muestra nombre ni correo.
 import { useCallback, useEffect, useState } from 'react'
 import { ErrorApi } from '../api/cliente'
 import { useAuth } from '../auth/contexto'
+import { clasificarGrado, etiquetaGrado, type Fruto } from '../dominio/grados'
 
 type Fila = {
-  id: number, fecha: string, fruto: string, nivel: string, grado: number | null, tipo_tejido: string | null,
+  id: number, fecha: string, fruto: Fruto, grado: number | null, tipo_tejido: string | null, cuenta_eliminada?: boolean,
   porcentaje: number, tratamiento: string | null, etiqueta: string | null,
   temperatura_c: number | null, dias_almacenamiento: number | null,
 }
@@ -62,17 +64,18 @@ export function Archivo() {
         {!datos ? <p>Cargando…</p> : total === 0 ? <p>Todavía no hay análisis en el archivo.</p> : (
           <div className="tabla-archivo">
             <table>
-              <thead><tr><th>Fecha</th><th>Fruto</th><th>Muestra</th><th>Tratamiento</th><th>Daño</th><th>Grado</th><th>Días</th></tr></thead>
+              <thead><tr><th>Fecha</th><th>Fruto</th><th>Etiqueta</th><th>Tratamiento</th><th>Daño</th><th>Grado</th><th>Días</th><th>Origen</th></tr></thead>
               <tbody>
                 {datos.elementos.map((f) => (
                   <tr key={f.id}>
                     <td>{new Date(f.fecha).toLocaleDateString('es-MX')}</td>
-                    <td>{f.fruto}</td>
+                    <td>{f.fruto === 'aguacate' ? 'Aguacate' : 'Jitomate'}</td>
                     <td>{f.etiqueta ?? '—'}</td>
                     <td>{f.tratamiento ?? 'Sin tratamiento'}</td>
-                    <td>{f.porcentaje.toFixed(1)} %</td>
-                    <td>{f.grado ?? '—'}</td>
+                    <td>{f.porcentaje.toFixed(2)} %</td>
+                    <td>{etiquetaGrado(clasificarGrado(f.porcentaje, f.fruto))}</td>
                     <td>{f.dias_almacenamiento ?? '—'}</td>
+                    <td>{f.cuenta_eliminada ? 'Cuenta eliminada' : 'Dejado al laboratorio'}</td>
                   </tr>
                 ))}
               </tbody>

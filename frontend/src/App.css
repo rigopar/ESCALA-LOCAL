@@ -1,5 +1,8 @@
 :root {
-  font-family: Inter, "Segoe UI", Arial, sans-serif;
+  /* Roboto variable (autoalojada con @fontsource-variable/roboto, ver main.tsx): admite los grosores
+     intermedios que usa el diseño (550, 650, 750) sin cambiar el peso visual de ningún texto */
+  --fuente: "Roboto Variable", Roboto, "Segoe UI", Arial, sans-serif;
+  font-family: var(--fuente);
   color: #17382f;
   background: #f3f6f4;
   font-synthesis: none;
@@ -22,7 +25,9 @@
 * { box-sizing: border-box; }
 html, body, #root { min-width: 320px; min-height: 100%; margin: 0; }
 body { background: var(--canvas); }
-button, input, select { font: inherit; }
+body { font-family: var(--fuente); }
+/* Los controles nativos no heredan la fuente por defecto */
+button, input, select, textarea, optgroup { font: inherit; }
 button { cursor: pointer; }
 button:focus-visible, input:focus-visible, select:focus-visible {
   outline: 3px solid #7db69a;
@@ -289,7 +294,7 @@ label.button { cursor: pointer; }
 .field-message { color: #65756d; font-size: 11px; font-weight: 500; }
 .field-message--error { color: #a83b3c; }
 .helper-text { margin: 0; }
-.filters-row { display: grid; min-width: 0; grid-template-columns: minmax(190px, 1.7fr) repeat(3, minmax(120px, 1fr)) auto; align-items: end; gap: 10px; }
+.filters-row { display: grid; min-width: 0; grid-template-columns: minmax(190px, 1.7fr) repeat(4, minmax(120px, 1fr)) auto; align-items: end; gap: 10px; }
 .filters-row label, .storage-fields label, .search-field { display: grid; min-width: 0; gap: 7px; color: #65756d; font-size: 12px; font-weight: 600; }
 .filter-card > .button { margin: 0; }
 .record-list { display: grid; gap: 10px; align-content: start; }
@@ -361,9 +366,11 @@ label.button { cursor: pointer; }
 .treatment-back { justify-self: start; margin: 0; }
 .record-copy strong { color: #294c3e; font-size: 13px; line-height: 1.4; }
 .record-copy small { overflow-wrap: anywhere; font-size: 11px; }
-.level--sano, .level--leve { color: #477b61; }
-.level--moderado { color: #8a602a; }
-.level--severo { color: #a33e3d; }
+.level--tono-0, .level--tono-1 { color: #477b61; }
+.level--tono-2 { color: #7a6a1e; }
+.level--tono-3 { color: #8a602a; }
+.level--tono-4 { color: #a5502d; }
+.level--tono-5 { color: #a33e3d; }
 .empty-card { display: grid; gap: 8px; }
 .empty-card h2 { max-width: 360px; }
 .empty-card .button { margin-top: 8px; }
@@ -411,7 +418,9 @@ label.button { cursor: pointer; }
   bottom: 0;
   left: 0;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  /* Una columna por botón: 5 para investigadores y 6 para administradores, siempre en una fila */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   padding: 6px 6px max(6px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: #fff;
@@ -460,13 +469,18 @@ label.button { cursor: pointer; }
   .sidebar .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; border: 0; background: transparent; color: #fff; font-size: 28px; font-weight: 750; letter-spacing: -.05em; }
   .sidebar .brand-mark { width: 36px; height: 36px; border-radius: 10px 10px 10px 3px; background: #1b4a3c; color: #e3efe7; font-size: 22px; }
   .sidebar-caption { margin: 24px 6px 28px; color: #96aaa0; font-size: 10px; letter-spacing: .08em; }
+  /* Sin el subtítulo bajo el logo se conserva el mismo espacio antes del menú */
+  .sidebar .brand + .sidebar-nav { margin-top: 64px; }
   .sidebar-nav { display: grid; gap: 8px; }
   .sidebar-nav button { display: flex; min-height: 48px; align-items: center; gap: 12px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: #c2d0c8; font-size: 13px; font-weight: 550; text-align: left; }
   .sidebar-nav button span { display: grid; width: 22px; place-items: center; color: #b1c3b9; font-size: 18px; }
-  .sidebar-nav button.active { background: #24483b; color: #fff; }
-  .sidebar-nav button.active span { color: #fff; }
-  .sidebar-nav button.sidebar-primary { margin: 4px 0 8px; background: #f3f7f4; color: #245a43; font-weight: 700; }
-  .sidebar-nav button.sidebar-primary span { color: #245a43; font-size: 20px; }
+  /* Hover: fondo translúcido y texto más claro; se distingue del activo, que es blanco */
+  .sidebar-nav button { transition: background-color .15s ease, color .15s ease; }
+  .sidebar-nav button:not(.active):hover { background: #ffffff14; color: #eef4f0; }
+  .sidebar-nav button:not(.active):hover span { color: #dfe9e3; }
+  /* Activo: solo la pantalla actual, en blanco con texto e ícono verdes (contraste AA) */
+  .sidebar-nav button.active { background: #f3f7f4; color: #245a43; font-weight: 700; }
+  .sidebar-nav button.active span { color: #245a43; }
   .sidebar-profile { display: flex; align-items: center; gap: 10px; margin-top: auto; padding: 14px 4px 0; border-top: 1px solid #ffffff1c; }
   .sidebar-profile > span:nth-child(2) { display: grid; flex: 1; min-width: 0; gap: 3px; }
   .sidebar-profile strong { overflow: hidden; color: #f4f7f5; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
@@ -569,7 +583,7 @@ label.button { cursor: pointer; }
   .page-content--exportacion > .record-list { grid-column: 2; }
   .page-content--estadisticas > .metric-grid { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .page-content--estadisticas .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .filters-row { grid-template-columns: minmax(170px, 1.7fr) repeat(3, minmax(110px, 1fr)) auto; }
+  .filters-row { grid-template-columns: minmax(170px, 1.7fr) repeat(4, minmax(110px, 1fr)) auto; }
   .page-content--guardado { max-width: 680px; grid-template-columns: minmax(0, 1fr); }
   .page-content--confirmar-eliminacion { max-width: 560px; }
   .page-content--guardado > .page-heading, .page-content--confirmar-eliminacion > .page-heading { grid-column: 1 / -1; }
@@ -614,18 +628,15 @@ label.button { cursor: pointer; }
   justify-self: start; padding: 4px 10px; border-radius: 999px;
   color: #fff; font-size: 14px; font-weight: 800; letter-spacing: .2px;
 }
-.damage-badge--sano { background: #2e9e6b; }
-.damage-badge--leve { background: #e0a800; color: #3a2b00; }
-.damage-badge--moderado { background: #f07a12; }
-.damage-badge--severo { background: #e0262d; }
+/* Color por grado (tono 0 = sin daño, 5 = grado máximo del fruto; ver tonoGrado en dominio/grados.ts) */
+.damage-badge--tono-0 { background: #2e9e6b; }
+.damage-badge--tono-1 { background: #e0a800; color: #3a2b00; }
+.damage-badge--tono-2 { background: #e89a0c; color: #3a2400; }
+.damage-badge--tono-3 { background: #f07a12; }
+.damage-badge--tono-4 { background: #e8501f; }
+.damage-badge--tono-5 { background: #e0262d; }
 
-/* Nivel de daño como etiqueta suave junto al porcentaje */
 .record-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.level-pill { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
-.level-pill--sano { background: #e1f3e8; color: #1c6a45; }
-.level-pill--leve { background: #fbf0c8; color: #6f5200; }
-.level-pill--moderado { background: #fde4cb; color: #8f4304; }
-.level-pill--severo { background: #fbd9da; color: #9d1c22; }
 
 /* Selector de tejido del aguacate */
 .tissue-selector { margin-top: 10px; }
@@ -762,18 +773,25 @@ label.button { cursor: pointer; }
 
 /* Solicitudes de cuenta (administrador) */
 .filtros-solicitudes { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
-.lista-solicitudes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.lista-solicitudes li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line, #e5e7eb); }
-.lista-solicitudes small { display: block; opacity: .7; }
 .acciones-solicitud { display: flex; gap: 8px; }
 .filtros-solicitudes .button { width: auto; flex: 0 0 auto; }
 .archivo-total { align-self: center; opacity: .75; }
 .tabla-archivo { overflow-x: auto; margin: 8px 0; }
 .tabla-archivo table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .tabla-archivo th, .tabla-archivo td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #edf1ee; white-space: nowrap; }
-.check-conservar { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid #dbe5de; border-radius: 12px; background: #f6faf7; }
-.check-conservar input { margin-top: 4px; }
-.check-conservar small { display: block; opacity: .75; }
+.tabla-archivo th { color: #456154; font-size: 12px; font-weight: 700; background: #f5f8f6; }
+/* Solicitudes: misma tabla en Pendientes, Aprobadas y Rechazadas; se desplaza en horizontal en celular */
+.tabla-solicitudes td { vertical-align: middle; }
+.tabla-solicitudes td:last-child { width: 1%; }
+.tabla-solicitudes__rol { display: block; color: var(--muted); font-size: 11px; }
+.tabla-solicitudes__correo { color: #3d5a4f; }
+.tabla-solicitudes .acciones-solicitud { justify-content: flex-end; }
+.tabla-solicitudes .acciones-solicitud .button { width: auto; min-height: 36px; margin: 0; padding: 6px 12px; }
+.estado-solicitud { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.estado-solicitud--pendiente { background: #fff4df; color: #684716; }
+.estado-solicitud--aprobada { background: #e1f3e8; color: #1c6a45; }
+.estado-solicitud--rechazada { background: #fbd9da; color: #9d1c22; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Fondo de las pantallas de acceso: foto del plantel desenfocada (public/fondo-instituto.webp).
    Si el archivo no existe se ve el degradado verde de siempre. */

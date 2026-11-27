@@ -36,6 +36,9 @@ ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS contrasena_actualizada TIMESTAMPTZ
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS correo_verificado_en TIMESTAMPTZ;
 -- Aprobación de cuentas por un administrador. Las cuentas existentes quedan 'aprobada' (ver migracion_aprobacion_cuentas.sql)
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS estado VARCHAR(12) NOT NULL DEFAULT 'aprobada';
+-- CC-041: fecha de aprobación o rechazo y baja lógica de cuentas (ver migracion_baja_logica_grados.sql)
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS estado_actualizado_en TIMESTAMPTZ;
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS eliminado_en TIMESTAMPTZ;
 
 -- El correo es único sin distinguir mayúsculas
 CREATE UNIQUE INDEX IF NOT EXISTS ux_usuarios_correo_lower ON usuarios (lower(correo));

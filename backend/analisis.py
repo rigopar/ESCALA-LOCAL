@@ -276,7 +276,7 @@ def _generar_tarjeta_compartir(registro: Analisis, imagenes_resaltadas: list[np.
         _rectangulo_redondeado(tarjeta, (568, 237), (822, 286), (255, 255, 255), radio=20)
         _texto_tarjeta(
             tarjeta,
-            f"GRADO {detalle.grado}  |  {registro.nivel.upper()}",
+            f"GRADO {clasificar_grado(float(registro.porcentaje_danio), registro.tipo_fruto)}",
             (588, 268),
             escala=0.38,
             color=verde_oscuro,
@@ -472,10 +472,8 @@ def _validar_resultado(
     porcentaje = math.floor(sum(porcentajes_vista) / len(porcentajes_vista) * 100 + 0.5) / 100
     if abs(porcentaje - _numero(resultado, "porcentaje")) > 0.01:
         raise HTTPException(422, "El porcentaje no coincide con las máscaras del resultado.")
-    if resultado.get("grado") != clasificar_grado(porcentaje, fruto):
-        raise HTTPException(422, "El grado no coincide con el porcentaje del resultado.")
-    if resultado.get("nivel") != clasificar_nivel(porcentaje, fruto):
-        raise HTTPException(422, "El nivel no coincide con el porcentaje del resultado.")
+    # El grado (y el nivel interno) los calcula siempre el servidor con clasificacion.py:
+    # no se confía en lo que mande el cliente, aunque venga de una versión anterior de la app.
     calibrada = resultado.get("calibracion_disponible")
     if not isinstance(calibrada, bool):
         raise HTTPException(422, "El indicador de calibración debe ser booleano.")
@@ -504,6 +502,7 @@ def _validar_resultado(
         raise HTTPException(422, "El método de análisis no es válido.")
     resultado["porcentaje"] = porcentaje
     resultado["grado"] = clasificar_grado(porcentaje, fruto)
+    resultado["nivel"] = clasificar_nivel(porcentaje, fruto)
     resultado["area_total_px"] = total_px
     resultado["area_danio_px"] = danio_px
     resultado["vistas_contadas"] = contadas
@@ -516,7 +515,7 @@ async def _leer_archivos(archivos: list[UploadFile]) -> list[tuple[bytes, str]]:
         extension = PurePath(archivo.filename or "").suffix.lower()
         mime = MIMES.get(extension)
         if mime is None or archivo.content_type not in (mime, "application/octet-stream"):
-            raise HTTPException(400, "Formato no válido. Use imágenes JPG, PNG o WEBP.")
+            raise HTTPException(400, "Formato no válido. Usa imágenes JPG, PNG o WEBP.")
         contenido = await archivo.read(MAX_BYTES + 1)
         if len(contenido) > MAX_BYTES:
             raise HTTPException(413, "Cada imagen debe tener un tamaño máximo de 10 MB.")
@@ -724,7 +723,7 @@ async def _serializar(
     if detalle is not None and incluir_imagenes:
         resultado = {
             "porcentaje": float(registro.porcentaje_danio),
-            "grado": detalle.grado,
+            "grado": clasificar_grado(float(registro.porcentaje_danio), registro.tipo_fruto),
             "nivel": registro.nivel,
             "imagen_resaltada": vistas[0]["imagen_resaltada"] if vistas else "",
             "metodo": detalle.metodo,
@@ -763,7 +762,8 @@ async def _serializar(
             registro.resultados_actualizado_en.isoformat() if registro.resultados_actualizado_en else None
         ),
         "nivel": registro.nivel,
-        "grado": detalle.grado if detalle else None,
+        # Se recalcula desde el porcentaje: los análisis antiguos guardados con otra escala salen bien
+        "grado": clasificar_grado(float(registro.porcentaje_danio), registro.tipo_fruto),
         "tipoTejido": detalle.tipo_tejido if detalle else None,
         "fecha": registro.fecha.isoformat(),
         "fechaMs": int(fecha.timestamp() * 1000),

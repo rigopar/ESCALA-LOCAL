@@ -50,6 +50,11 @@ class Usuario(Base):
     activo: Mapped[bool] = mapped_column(Boolean, server_default="true")
     # Las cuentas anteriores a la aprobación quedan "aprobada" por el valor por defecto de la columna
     estado: Mapped[str] = mapped_column(String(12), server_default="aprobada")
+    # Fecha en que un administrador aprobó o rechazó la solicitud (vacía en cuentas anteriores a CC-041)
+    estado_actualizado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Baja lógica: al eliminar la cuenta se desactiva (activo = false) y se guarda la fecha.
+    # El registro y sus análisis se conservan.
+    eliminado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     fecha_registro: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

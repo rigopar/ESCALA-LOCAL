@@ -18,10 +18,10 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ✅ Listo | GET | `/api/auth/google/config` | — | `200` `{client_id}` (null si está apagado) | — | Acceso con Google |
 | ✅ Listo | POST | `/api/auth/google` | JSON `{credencial}` (ID token de Google) | `200` `TokenSalida` | `401` token inválido · `403` correo sin verificar o cuenta desactivada · `503` sin configurar · `422` | Acceso con Google |
 | ✅ Listo | GET | `/api/admin/resumen` | — (administrador) | `200` `{pendientes}` | `401` · `403` | Administración (contador) |
-| ✅ Listo | GET | `/api/admin/solicitudes?estado=` | — (administrador) | `200` lista de cuentas | `401` · `403` no es administrador · `422` | Solicitudes |
+| ✅ Listo | GET | `/api/admin/solicitudes?estado=` | — (administrador) | `200` lista de cuentas (sin las dadas de baja) con `fecha_registro` y `estado_actualizado_en` (fecha de aprobación o rechazo; `null` si está pendiente o es anterior a CC-041) | `401` · `403` no es administrador · `422` | Solicitudes |
 | ✅ Listo | POST | `/api/admin/usuarios/{id}/aprobar` | — (administrador) | `200` cuenta | `401` · `403` · `404` | Solicitudes |
 | ✅ Listo | POST | `/api/admin/usuarios/{id}/rechazar` | — (administrador) | `200` cuenta | `401` · `403` · `404` · `409` administrador | Solicitudes |
-| ✅ Listo | GET | `/api/admin/archivo?pagina=&por_pagina=` | — (administrador) | `200` `{total, pagina, elementos}` | `401` · `403` | Archivo |
+| ✅ Listo | GET | `/api/admin/archivo?pagina=&por_pagina=` | — (administrador) | `200` `{total, pagina, elementos}`: análisis dejados al laboratorio y de cuentas dadas de baja (`cuenta_eliminada`); `grado` calculado desde el porcentaje | `401` · `403` | Archivo |
 | ✅ Listo | GET | `/api/admin/archivo/excel` | — (administrador) | `200` .xlsx | `401` · `403` | Archivo |
 | ✅ Listo | GET | `/api/auth/telegram/config` | — | `200` `{habilitado}`; indica si Telegram está configurado para mostrar u ocultar sus opciones en la interfaz | — | RF-02 |
 | ✅ Listo | POST | `/api/auth/login-telegram/codigo` | JSON `{correo}` | `202` respuesta genérica; requiere correo confirmado y Telegram vinculado/verificado, y envía el código | `422` · `503` configuración | RF-02 |
@@ -59,7 +59,7 @@ En Swagger: botón **Authorize** → pegar el token que devuelve el login.
 | ⚠️ Compatibilidad | POST | `/api/perfil/celular/verificaciones/confirmar` 🔒 | JSON `{challenge_id, codigo}` | API heredada; el código no verifica un número nuevo | `400` · `401` · `409` · `422` | — |
 | ✅ Listo | POST | `/api/perfil/correo` 🔒 | JSON `{correo, contrasena}` (contraseña actual) | `200` `{detail, usuario, requiere_verificacion}`; con SMTP el correo nuevo debe verificarse antes del próximo login | `400` contraseña incorrecta o mismo correo · `409` correo en uso · `422` · `429` bloqueado | — |
 | ✅ Listo | POST | `/api/perfil/contrasena` 🔒 | JSON `{actual, nueva}` | `200` `TokenSalida` con un token nuevo; las demás sesiones quedan cerradas | `400` contraseña incorrecta o igual a la actual · `422` · `429` | — |
-| ✅ Listo | POST | `/api/perfil/eliminar` 🔒 | JSON `{contrasena}` | `204`; borra cuenta, análisis, fotos y foto de perfil | `400` · `429` · `503` Storage | — |
+| ✅ Listo | POST | `/api/perfil/eliminar` 🔒 | JSON `{contrasena}` | `204`; **baja lógica** (CC-041): `activo = false` y `eliminado_en`; no borra la cuenta, sus análisis ni sus fotos. Los tokens anteriores responden `401` y el login `403` "Esta cuenta fue eliminada…" | `400` · `429` | — |
 | ✅ Listo | GET | `/api/perfil/foto` 🔒 | — | `200` `{url}` (enlace firmado de 1 h o `null`) | `401` · `503` | — |
 | ✅ Listo | POST | `/api/perfil/foto` 🔒 | multipart `foto` (JPG/PNG/WEBP, máx. 5 MB, mín. 64 px) | `200` `{url}`; se guarda recortada en 320 × 320 | `400` · `413` · `401` · `503` | — |
 | ✅ Listo | DELETE | `/api/perfil/foto` 🔒 | — | `204` | `401` · `503` | — |
@@ -173,3 +173,8 @@ En `PATCH /api/analisis/{id}`, `etiqueta` y `comentario_tratamiento` solo se act
 formulario: un cliente que no los envía no borra los guardados; enviarlos vacíos sí los borra. Las respuestas
 de análisis incluyen `etiqueta`, `comentarioTratamiento`, `resultados` y `resultadosActualizadosEn`.
 Para una base existente, ejecuta `backend/migracion_etiqueta_resultados.sql` en Supabase antes de desplegar la API.
+
+**Grado de daño (CC-041):** la escala oficial es el grado, calculado siempre desde el porcentaje y el fruto con
+`backend/clasificacion.py` (Jitomate 0–5: `=0`, `(0,10]`, `(10,25]`, `(25,50]`, `(50,75]`, `(75,100]`; Aguacate 0–4:
+`=0`, `(0,25]`, `(25,50]`, `(50,75]`, `(75,100]`). El campo `nivel` de las respuestas se conserva solo por
+compatibilidad y ya no se muestra; el cliente ya no necesita enviarlo en `resultado_json`.

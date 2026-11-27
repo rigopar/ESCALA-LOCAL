@@ -493,14 +493,12 @@ function SeccionEliminar({ totalAnalisis, peticion, onEliminada }: {
 }) {
   const [abierta, setAbierta] = useState(false)
   const [palabra, setPalabra] = useState('')
-  const [conservar, setConservar] = useState(false)
   const [estado, setEstado] = useState<Estado>(ESTADO_INICIAL)
   const confirmada = palabra.trim().toUpperCase() === PALABRA_CONFIRMACION
 
   const cancelar = () => {
     setAbierta(false)
     setPalabra('')
-    setConservar(false)
     setEstado(ESTADO_INICIAL)
   }
 
@@ -511,7 +509,7 @@ function SeccionEliminar({ totalAnalisis, peticion, onEliminada }: {
     if (!confirmada) return setEstado({ ...ESTADO_INICIAL, errores: { palabra: `Escribe ${PALABRA_CONFIRMACION} para confirmar.` } })
     setEstado({ ...ESTADO_INICIAL, enviando: true })
     try {
-      await peticion('/api/perfil/eliminar', { metodo: 'POST', cuerpo: { contrasena, conservar_analisis: conservar } })
+      await peticion('/api/perfil/eliminar', { metodo: 'POST', cuerpo: { contrasena } })
       onEliminada()
     } catch (error) {
       setEstado({ ...ESTADO_INICIAL, ...erroresDelServidor(error, { contrasena: 'contrasena' }) })
@@ -523,9 +521,9 @@ function SeccionEliminar({ totalAnalisis, peticion, onEliminada }: {
     <section className="card profile-card profile-card--peligro">
       <h2>Eliminar cuenta</h2>
       <p>
-        Se borrarán de forma permanente tu cuenta y tu foto de perfil. Tus {analisis} con sus fotografías se borran también,
-        a menos que elijas dejarlos al laboratorio (abajo). Los tratamientos del catálogo se conservan porque los comparten todos los usuarios.
-        <strong> Esta acción no se puede deshacer.</strong>
+        Tu cuenta se desactivará de inmediato: se cerrará tu sesión en todos los dispositivos y ya no podrás iniciar sesión.
+        Tus {analisis} con sus fotografías no se borran: se conservan para el laboratorio y solo los administradores pueden consultarlos.
+        <strong> Para recuperar la cuenta o pedir que se borren tus datos, escribe a soporte.</strong>
       </p>
       <small className="field-message">¿Creaste tu cuenta con Google? Todavía no tienes contraseña: cierra sesión y usa "¿Olvidaste tu contraseña?" en el acceso para crear una. La necesitarás para eliminar la cuenta.</small>
       {!abierta ? (
@@ -536,20 +534,13 @@ function SeccionEliminar({ totalAnalisis, peticion, onEliminada }: {
           <CampoAcceso etiqueta="Contraseña" error={estado.errores.contrasena}>
             <InputContrasena name="contrasena" autoComplete="current-password" placeholder="Tu contraseña" />
           </CampoAcceso>
-          <label className="check-conservar">
-            <input type="checkbox" checked={conservar} onChange={(evento) => setConservar(evento.target.checked)} />
-            <span>
-              <strong>Dejar mis análisis al laboratorio</strong>
-              <small>Se conservan sin tu nombre ni tu correo, y los administradores podrán consultarlos y exportarlos. Si no lo marcas, se borran.</small>
-            </span>
-          </label>
           <CampoAcceso etiqueta={`Escribe ${PALABRA_CONFIRMACION} para confirmar`} error={estado.errores.palabra}>
             <input name="palabra" autoComplete="off" value={palabra} onChange={(evento) => setPalabra(evento.target.value)} placeholder={PALABRA_CONFIRMACION} />
           </CampoAcceso>
           <div className="profile-card__botones">
             <button className="button button--secondary" type="button" onClick={cancelar} disabled={estado.enviando}>Cancelar</button>
             <button className="button button--danger" type="submit" disabled={estado.enviando || !confirmada}>
-              {estado.enviando ? 'Eliminando…' : 'Eliminar definitivamente'}
+              {estado.enviando ? 'Eliminando…' : 'Eliminar mi cuenta'}
             </button>
           </div>
         </form>

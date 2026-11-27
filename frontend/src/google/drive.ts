@@ -37,7 +37,7 @@ const PERMISO = 'https://www.googleapis.com/auth/drive.file'
 // No es una falla, así que quien lo reciba debe simplemente no hacer nada.
 export class CanceladoPorUsuario extends Error {
   constructor() {
-    super('El usuario canceló el acceso a Google Drive.')
+    super('Cancelaste el acceso a Google Drive.')
     this.name = 'CanceladoPorUsuario'
   }
 }
