@@ -19,9 +19,6 @@ import { clasificarGrado, etiquetaGrado, GRADO_MAXIMO, gradosDisponibles, rangoG
 import { Perfil } from './perfil/Perfil'
 import { Administracion } from './admin/Administracion'
 import logosTec from './assets/logos-tec.png'
-// Logo de Escala (de docs/e.png, sin fondo): claro sobre el menú verde, oscuro sobre fondos claros
-import logoEscalaClaro from './assets/logo-escala-claro.png'
-import logoEscalaOscuro from './assets/logo-escala-oscuro.png'
 import './App.css'
 import { CanceladoPorUsuario, cargarGoogle, descargarFotoDrive, elegirFotosDrive } from './google/drive'
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
@@ -1908,8 +1905,9 @@ function App() {
     <main className={`app-shell${esAcceso ? ' app-shell--auth' : ''}`}>
       {!esAcceso && (
         <aside className="sidebar">
-          <button className="brand" onClick={() => irA('inicio')} aria-label="Escala · ir al inicio">
-            <img className="brand-logo" src={logoEscalaClaro} alt="Escala" width="535" height="240" />
+          <button className="brand" onClick={() => irA('inicio')} aria-label="Ir al inicio">
+            <span className="brand-mark" aria-hidden="true">e</span>
+            <span>escala</span>
           </button>
           <nav className="sidebar-nav" aria-label="Navegación principal">
             {/* Solo la opción de la pantalla actual se pinta en blanco (clase "active" + aria-current) */}
@@ -1941,8 +1939,9 @@ function App() {
       <section className="workspace">
         {!esAcceso && (
           <header className="topbar">
-            <button className="mobile-brand" onClick={() => irA('inicio')} aria-label="Escala · ir al inicio">
-              <img className="brand-logo" src={logoEscalaOscuro} alt="Escala" width="535" height="240" />
+            <button className="mobile-brand" onClick={() => irA('inicio')} aria-label="Ir al inicio">
+              <span className="brand-mark" aria-hidden="true">e</span>
+              <span>escala</span>
             </button>
             <div className="breadcrumbs"><span>Laboratorio</span><span aria-hidden="true">/</span><strong>Supervisión y calidad</strong></div>
             <div className="header-actions">
@@ -2003,7 +2002,7 @@ function App() {
       <div className={`page-content page-content--${vista}`}>
       {vista === 'inicio-sesion' && (
         <section className="card auth-card">
-          <button className="brand auth-brand" onClick={() => irA('inicio')} aria-label="Escala · ir al inicio"><img className="brand-logo" src={logoEscalaOscuro} alt="Escala" width="535" height="240" /></button>
+          <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
           <p className="eyebrow">Laboratorio / Escala</p>
           <PageHeading title="Inicia sesión" subtitle="Accede a tu laboratorio para continuar." />
           {modoLogin === 'contrasena' ? (
@@ -2072,7 +2071,7 @@ function App() {
 
       {vista === 'registro' && (
         <section className="card auth-card">
-          <button className="brand auth-brand" onClick={() => irA('inicio')} aria-label="Escala · ir al inicio"><img className="brand-logo" src={logoEscalaOscuro} alt="Escala" width="535" height="240" /></button>
+          <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
           <p className="eyebrow">Laboratorio / Escala</p>
           <PageHeading title="Crea tu cuenta" subtitle="Registra tu acceso al laboratorio." />
           <form onSubmit={confirmarRegistro} onInput={limpiarErrorCampo} noValidate>
@@ -2105,7 +2104,7 @@ function App() {
 
       {vista === 'recuperar-acceso' && (
         <section className="card auth-card">
-          <button className="brand auth-brand" onClick={() => irA('inicio')} aria-label="Escala · ir al inicio"><img className="brand-logo" src={logoEscalaOscuro} alt="Escala" width="535" height="240" /></button>
+          <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
           <p className="eyebrow">Laboratorio / Escala</p>
           <PageHeading title="Recupera tu acceso" subtitle="Elige cómo quieres restablecer tu contraseña." />
           {telegramHabilitado && (
@@ -2173,7 +2172,7 @@ function App() {
 
       {vista === 'verifica-correo' && (
         <section className="card auth-card">
-          <button className="brand auth-brand" onClick={() => irA('inicio')} aria-label="Escala · ir al inicio"><img className="brand-logo" src={logoEscalaOscuro} alt="Escala" width="535" height="240" /></button>
+          <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
           <div className="auth-success-icon" aria-hidden="true">✓</div>
           <PageHeading title="Confirma tu correo" subtitle="Tu cuenta quedó registrada, falta un paso." />
           <div className="notice notice--success" role="status">
@@ -2189,7 +2188,7 @@ function App() {
 
       {vista === 'revisa-correo' && (
         <section className="card auth-card">
-          <button className="brand auth-brand" onClick={() => irA('inicio')} aria-label="Escala · ir al inicio"><img className="brand-logo" src={logoEscalaOscuro} alt="Escala" width="535" height="240" /></button>
+          <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
           <div className="auth-success-icon" aria-hidden="true">✓</div>
           <PageHeading title="Revisa tu correo" subtitle="Solicitud de recuperación recibida." />
           <div className="notice notice--success" role="status">
@@ -2203,7 +2202,7 @@ function App() {
 
       {vista === 'nueva-contrasena' && (
         <section className="card auth-card">
-          <button className="brand auth-brand" onClick={() => irA('inicio')} aria-label="Escala · ir al inicio"><img className="brand-logo" src={logoEscalaOscuro} alt="Escala" width="535" height="240" /></button>
+          <button className="brand auth-brand" onClick={() => irA('inicio')}><span className="brand-mark" aria-hidden="true">e</span><span>escala</span></button>
           <p className="eyebrow">Laboratorio / Escala</p>
           <PageHeading title="Elige una nueva contraseña" subtitle="Escríbela dos veces para confirmarla." />
           {TOKEN_RESTABLECER ? (
