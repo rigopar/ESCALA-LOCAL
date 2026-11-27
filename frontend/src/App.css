@@ -1,8 +1,5 @@
 :root {
-  /* Roboto variable (autoalojada con @fontsource-variable/roboto, ver main.tsx): admite los grosores
-     intermedios que usa el diseño (550, 650, 750) sin cambiar el peso visual de ningún texto */
-  --fuente: "Roboto Variable", Roboto, "Segoe UI", Arial, sans-serif;
-  font-family: var(--fuente);
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
   color: #17382f;
   background: #f3f6f4;
   font-synthesis: none;
@@ -25,9 +22,7 @@
 * { box-sizing: border-box; }
 html, body, #root { min-width: 320px; min-height: 100%; margin: 0; }
 body { background: var(--canvas); }
-body { font-family: var(--fuente); }
-/* Los controles nativos no heredan la fuente por defecto */
-button, input, select, textarea, optgroup { font: inherit; }
+button, input, select { font: inherit; }
 button { cursor: pointer; }
 button:focus-visible, input:focus-visible, select:focus-visible {
   outline: 3px solid #7db69a;

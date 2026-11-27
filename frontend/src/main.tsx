@@ -1,4 +1,3 @@
-import '@fontsource-variable/roboto'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { CssBaseline, ThemeProvider, createTheme } from '@mui/material'
@@ -6,8 +5,6 @@ import App from './App'
 import { AuthProvider } from './auth/AuthProvider'
 
 const tema = createTheme({
-  // La misma fuente que App.css, para que los componentes de MUI (y CssBaseline en <body>) usen Roboto
-  typography: { fontFamily: '"Roboto Variable", Roboto, "Segoe UI", Arial, sans-serif' },
   palette: {
     primary: { main: '#2E7D32' },
     error: { main: '#C62828' },
