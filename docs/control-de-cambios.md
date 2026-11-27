@@ -671,6 +671,7 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 | 8 | Revisión ortográfica y de redacción (ver la lista de abajo) | Frontend y mensajes del backend |
 | 9 | Barra inferior del celular: con 6 botones (administradores), "Admin" ya no baja a una segunda fila | `App.css` |
 | 10 | El cuadro con la "e" del logo se reemplaza por el ícono de aguacate y jitomate (`docs/LogoEscala.png`); la palabra "escala" sigue en texto. Su fondo es el verde del menú lateral (`#0B3028`) con esquinas redondeadas: en el acceso y en la barra del celular se ve el cuadro verde y en el menú lateral se funde con el fondo | `assets/logo-fruta.webp`, `App.tsx`, `App.css` |
+| 11 | Tamaños del logo. Menú lateral: ícono de 58 px pegado a la palabra (antes 36 px), "escala" de 33 px (antes 28 px) y más espacio antes de las opciones. Pantallas de acceso: ícono de 52 px (antes 27 px), "escala" de 31 px (antes 23 px) y 14 px más de espacio antes del formulario. Barra del celular sin cambios (27 px) | `App.css` |
 
 **Base de datos:** ejecutar `backend/migracion_baja_logica_grados.sql` antes de desplegar la API. Agrega `usuarios.estado_actualizado_en` y `usuarios.eliminado_en`, y recalcula `analisis_detalles.grado` con la escala oficial (la API ya recalcula al mostrar; este paso deja la base coherente). Sin la migración, la API nueva falla al leer usuarios.
 **Aviso de privacidad:** actualizado; explica que eliminar la cuenta la desactiva y conserva los datos, y que el borrado definitivo se pide a soporte.
@@ -691,4 +692,6 @@ Cada cambio se hace en una rama propia, pasa por pull request y lo revisa otro i
 
 **Verificación:** 232 pruebas del backend (nuevas: límites de grado con decimales y fuera de rango, recorrido sin huecos de 0 a 100, baja lógica y fecha de decisión); compilación, lint y build del frontend sin avisos nuevos; recorrido en navegador con API local (SQLite, Storage simulado) con 38 comprobaciones sin fallas, en escritorio y a 400 px.
 **Migración:** ejecutada en Supabase el 2026-11-26 (2 columnas nuevas en `usuarios`; los 28 análisis ya tenían el grado correcto, así que el recálculo no cambió ninguna fila; 19 usuarios y 28 análisis intactos).
+**Pruebas descartadas:** se probó la tipografía Roboto (se veía todo más pequeño) y el logo completo como imagen `docs/e.png`; ambos se revirtieron a pedido del equipo.
+**Imágenes fuente en `docs/`:** `LogoEscala.png` (ícono actual), `LogosTec.png` (logos del TecNM e ITT) y `e.png` (logo completo que se probó y no se usa).
 **Pendiente:** revisión de otro integrante y despliegue.
