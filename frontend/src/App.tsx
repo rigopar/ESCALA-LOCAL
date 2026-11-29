@@ -2950,15 +2950,30 @@ function App() {
                 <article className="card metric-card"><span>Muestras analizadas</span><strong>{estadisticas.total}</strong><small>Con los filtros aplicados</small></article>
                 <article className="card metric-card"><span>Promedio de daño</span><strong>{estadisticas.promedio.toFixed(2)} %</strong><small>Mayor daño: {estadisticas.mayor.toFixed(2)} %</small></article>
               </section>
+              <div className="stats-grid">
+                <section className="card">
+                  <h2>Muestras por grado de daño</h2>
+                  <GradoDonut porGrado={estadisticas.porGrado} total={estadisticas.total} fruto={estFruto} />
+                </section>
+                <section className="card">
+                  <h2>Daño promedio por fruto</h2>
+                  {estadisticas.porFruto.map(({ tipo, cantidad, promedio }) => {
+                    const grado = clasificarGrado(promedio, tipo)
+                    const tono = tonoGrado(grado, tipo)
+                    return (
+                      <div className="stat-row" key={tipo}>
+                        <span>{tipo === 'jitomate' ? '🍅 Jitomate' : '🥑 Aguacate'} · {cantidad} {cantidad === 1 ? 'muestra' : 'muestras'}</span>
+                        <strong>{cantidad ? <>{promedio.toFixed(2)} % <span className={`grade-pill grade-pill--tono-${tono}`} title={rangoGrado(grado, tipo)}>{etiquetaGrado(grado)}</span></> : 'Sin datos'}</strong>
+                        <div className={`result-bar${cantidad ? ` tono-${tono}` : ''}`}><span style={{ width: `${cantidad ? Math.min(promedio, 100) : 0}%`, minWidth: cantidad ? undefined : 0 }} /></div>
+                      </div>
+                    )
+                  })}
+                </section>
+              </div>
               <section className="card">
-                <h2>Daño promedio por fruto</h2>
-                {estadisticas.porFruto.map(({ tipo, cantidad, promedio }) => (
-                  <div className="stat-row" key={tipo}>
-                    <span>{tipo === 'jitomate' ? '🍅 Jitomate' : '🥑 Aguacate'} · {cantidad} {cantidad === 1 ? 'muestra' : 'muestras'}</span>
-                    <strong>{cantidad ? `${promedio.toFixed(2)} %` : 'Sin datos'}</strong>
-                    <div className="result-bar"><span style={{ width: `${cantidad ? Math.min(promedio, 100) : 0}%` }} /></div>
-                  </div>
-                ))}
+                <h2>Evolución del daño</h2>
+                <p className="helper-text">Porcentaje de daño de cada muestra en orden cronológico (últimas {Math.min(estadisticas.total, 40)}). Pasa el cursor sobre una barra para ver el detalle.</p>
+                <EvolucionDanio registros={registrosEstadisticas} />
               </section>
               <section className="card">
                 <h2>Uso de tratamientos</h2>
@@ -2967,17 +2982,7 @@ function App() {
                   <div className="stat-row" key={nombre}>
                     <span>{nombre}</span>
                     <strong>{cantidad} {cantidad === 1 ? 'vez' : 'veces'}</strong>
-                    <div className="result-bar"><span style={{ width: `${100 * cantidad / estadisticas.total}%` }} /></div>
-                  </div>
-                ))}
-              </section>
-              <section className="card">
-                <h2>Muestras por grado de daño</h2>
-                {estadisticas.porGrado.map(({ grado, cantidad }) => (
-                  <div className="stat-row" key={grado} title={estFruto === 'todos' ? `Jitomate: ${rangoGrado(grado, 'jitomate')}${grado <= GRADO_MAXIMO.aguacate ? ` · Aguacate: ${rangoGrado(grado, 'aguacate')}` : ''}` : rangoGrado(grado, estFruto)}>
-                    <span className={`level level--tono-${estFruto === 'todos' ? Math.min(grado, 5) : tonoGrado(grado, estFruto)}`}>● {etiquetaGrado(grado)}</span>
-                    <strong>{cantidad}</strong>
-                    <div className="result-bar"><span style={{ width: `${100 * cantidad / estadisticas.total}%` }} /></div>
+                    <div className="result-bar result-bar--marca"><span style={{ width: `${100 * cantidad / estadisticas.total}%` }} /></div>
                   </div>
                 ))}
               </section>
@@ -3340,17 +3345,94 @@ function RecordCard({
   onClick: () => void
   onEdit?: () => void
 }) {
+  const grado = gradoDe(registro)
+  const tono = tonoGrado(grado, registro.fruto)
   return (
     <article className="card record-card">
       <button className="record-main" onClick={onClick}>
         <Fruta fruto={registro.fruto} src={registro.imagen} alt="" />
-        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'} · {etiquetaGrado(gradoDe(registro))}</strong><span className="record-badges"><span className={`damage-badge damage-badge--tono-${tonoGrado(gradoDe(registro), registro.fruto)}`} title={`${etiquetaGrado(gradoDe(registro))}: ${rangoGrado(gradoDe(registro), registro.fruto)}`}>Daño {registro.porcentaje.toFixed(2)} %</span></span><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small><strong>Etiqueta:</strong> {etiquetaDe(registro)}</small><small>Tratamiento: {registro.tratamientoNombre ?? 'Sin especificar'} · {registro.temperaturaC === null || registro.temperaturaC === undefined ? 'Temperatura no registrada' : `${registro.temperaturaC} °C`} · {registro.diasAlmacenamiento === null || registro.diasAlmacenamiento === undefined ? 'Días no registrados' : `${registro.diasAlmacenamiento} días`}</small><small>{fechaLegible(registro)}</small></span>
+        <span className="record-copy"><strong>{registro.fruto === 'jitomate' ? 'Jitomate' : 'Aguacate'}</strong><span className="record-badges"><span className={`damage-badge damage-badge--tono-${tono}`}>Daño {registro.porcentaje.toFixed(2)} %</span><span className={`grade-pill grade-pill--tono-${tono}`} title={rangoGrado(grado, registro.fruto)}>{etiquetaGrado(grado)}</span></span><small>{registro.tipoTejido === 'pulpa' ? 'Pulpa' : registro.tipoTejido === 'cascara' ? 'Cáscara' : 'Exterior'}</small><small><strong>Etiqueta:</strong> {etiquetaDe(registro)}</small><small>Tratamiento: {registro.tratamientoNombre ?? 'Sin especificar'} · {registro.temperaturaC === null || registro.temperaturaC === undefined ? 'Temperatura no registrada' : `${registro.temperaturaC} °C`} · {registro.diasAlmacenamiento === null || registro.diasAlmacenamiento === undefined ? 'Días no registrados' : `${registro.diasAlmacenamiento} días`}</small><small>{fechaLegible(registro)}</small></span>
       </button>
       <div className="record-actions">
         <button className="button button--detail" onClick={onClick}>Ver detalle</button>
         {onEdit && <button className="button button--edit" onClick={onEdit}>Editar análisis</button>}
       </div>
+      <div className={`record-progress tono-${tono}`} aria-hidden="true">
+        <span style={{ width: `${Math.max(0, Math.min(registro.porcentaje, 100))}%` }} />
+      </div>
     </article>
+  )
+}
+
+// Tono de color de un grado en estadísticas: con "Todos" se usa el grado tal cual (0–5)
+function tonoEstadistica(grado: number, fruto: Fruto | 'todos') {
+  return fruto === 'todos' ? Math.min(grado, 5) : tonoGrado(grado, fruto)
+}
+
+// Gráfica de dona en SVG puro: cada segmento es un círculo con stroke-dasharray (circunferencia = 100)
+function GradoDonut({ porGrado, total, fruto }: { porGrado: { grado: number; cantidad: number }[]; total: number; fruto: Fruto | 'todos' }) {
+  const conDatos = porGrado.filter((n) => n.cantidad > 0)
+  const hueco = conDatos.length > 1 ? 1.2 : 0
+  let acumulado = 0
+  return (
+    <div className="donut-chart">
+      <svg viewBox="0 0 42 42" className="donut-chart__svg" role="img" aria-label={porGrado.map((n) => `${etiquetaGrado(n.grado)}: ${n.cantidad}`).join(', ')}>
+        <circle cx="21" cy="21" r="15.9155" className="donut-chart__track" />
+        {conDatos.map(({ grado, cantidad }) => {
+          const pct = (100 * cantidad) / total
+          const largo = Math.max(pct - hueco, 0.01)
+          const offset = 25 - acumulado
+          acumulado += pct
+          return (
+            <circle key={grado} cx="21" cy="21" r="15.9155" className={`donut-chart__seg tono-${tonoEstadistica(grado, fruto)}`}
+              strokeDasharray={`${largo} ${100 - largo}`} strokeDashoffset={offset}>
+              <title>{`${etiquetaGrado(grado)}: ${cantidad} (${pct.toFixed(1)} %)`}</title>
+            </circle>
+          )
+        })}
+        <text x="21" y="20.5" className="donut-chart__total">{total}</text>
+        <text x="21" y="25.5" className="donut-chart__caption">{total === 1 ? 'muestra' : 'muestras'}</text>
+      </svg>
+      <ul className="donut-chart__legend">
+        {porGrado.map(({ grado, cantidad }) => {
+          const pct = total ? (100 * cantidad) / total : 0
+          const tono = tonoEstadistica(grado, fruto)
+          return (
+            <li key={grado} title={fruto === 'todos' ? `Jitomate: ${rangoGrado(grado, 'jitomate')}${grado <= GRADO_MAXIMO.aguacate ? ` · Aguacate: ${rangoGrado(grado, 'aguacate')}` : ''}` : rangoGrado(grado, fruto)}>
+              <span className={`legend-dot tono-${tono}`} aria-hidden="true" />
+              <span>{etiquetaGrado(grado)}</span>
+              <strong>{cantidad}</strong>
+              <small>{pct.toFixed(0)} %</small>
+              <div className={`result-bar tono-${tono}`}><span style={{ width: `${pct}%`, minWidth: cantidad ? undefined : 0 }} /></div>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+// Columnas con divs (sin librerías): altura = % de daño, color = grado de la muestra
+function EvolucionDanio({ registros }: { registros: Registro[] }) {
+  const ordenados = [...registros]
+    .sort((a, b) => (a.fechaMs ?? Date.parse(a.fecha)) - (b.fechaMs ?? Date.parse(b.fecha)))
+    .slice(-40)
+  return (
+    <div className="column-chart">
+      <div className="column-chart__axis" aria-hidden="true">
+        <span>100 %</span><span>75 %</span><span>50 %</span><span>25 %</span><span>0 %</span>
+      </div>
+      <div className="column-chart__plot" role="img" aria-label="Porcentaje de daño por muestra en orden cronológico">
+        {ordenados.map((r) => {
+          const grado = gradoDe(r)
+          return (
+            <div key={r.id} className="column-chart__col" data-tip={`${etiquetaDe(r)} · ${r.porcentaje.toFixed(2)} % · ${etiquetaGrado(grado)}\n${fechaLegible(r)}`}>
+              <span className={`column-chart__bar tono-${tonoGrado(grado, r.fruto)}`} style={{ height: `${Math.max(Math.min(r.porcentaje, 100), 0.8)}%` }} />
+            </div>
+          )
+        })}
+      </div>
+    </div>
   )
 }
 

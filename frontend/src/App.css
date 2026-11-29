@@ -634,6 +634,79 @@ label.button { cursor: pointer; }
 
 .record-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
+/* ===== Escala de color por grado (mismos tonos que .damage-badge--tono-N) =====
+   --fill: color fuerte (progreso / marca); --track: color suave (fondo / 100 %) */
+.tono-0 { --fill: #2e9e6b; --track: #e1f3e8; --ink: #1c6a45; }
+.tono-1 { --fill: #e0a800; --track: #fbf0c8; --ink: #6f5200; }
+.tono-2 { --fill: #e89a0c; --track: #fce8c2; --ink: #7a4c00; }
+.tono-3 { --fill: #f07a12; --track: #fde4cb; --ink: #8f4304; }
+.tono-4 { --fill: #e8501f; --track: #fcdccd; --ink: #93300c; }
+.tono-5 { --fill: #e0262d; --track: #fbd9da; --ink: #9d1c22; }
+
+/* Grado junto al porcentaje (pastilla suave del mismo tono) */
+.grade-pill { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.grade-pill--tono-0 { background: #e1f3e8; color: #1c6a45; }
+.grade-pill--tono-1 { background: #fbf0c8; color: #6f5200; }
+.grade-pill--tono-2 { background: #fce8c2; color: #7a4c00; }
+.grade-pill--tono-3 { background: #fde4cb; color: #8f4304; }
+.grade-pill--tono-4 { background: #fcdccd; color: #93300c; }
+.grade-pill--tono-5 { background: #fbd9da; color: #9d1c22; }
+
+/* Barra de progreso del daño pegada al borde inferior de cada tarjeta */
+.record-card { position: relative; overflow: hidden; padding-bottom: 22px; }
+.record-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--track, #e6ece8); }
+.record-progress > span { display: block; height: 100%; background: var(--fill, #2f6b52); border-radius: 0 999px 999px 0; transition: width .6s ease; }
+
+/* Barras de estadísticas con el color del grado */
+.result-bar[class*="tono-"] { background: var(--track); }
+.result-bar[class*="tono-"] span { background: var(--fill); }
+.result-bar--marca span { background: #2f6b52; }
+.stat-row strong { display: inline-flex; align-items: center; gap: 8px; }
+
+.stats-grid { display: grid; gap: 16px; }
+@media (min-width: 900px) { .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.stats-grid > .card { margin: 0; }
+
+/* Dona (SVG) */
+.donut-chart { display: grid; grid-template-columns: minmax(120px, 170px) minmax(0, 1fr); align-items: center; gap: 22px; }
+.donut-chart__svg { width: 100%; height: auto; display: block; }
+.donut-chart__track { fill: none; stroke: #edf1ee; stroke-width: 5.5; }
+.donut-chart__seg { fill: none; stroke: var(--fill); stroke-width: 5.5; transition: stroke-width .2s ease; }
+.donut-chart__seg:hover { stroke-width: 7; }
+.donut-chart__total { text-anchor: middle; font-size: 8px; font-weight: 800; fill: #23483a; }
+.donut-chart__caption { text-anchor: middle; font-size: 3.2px; fill: #718078; }
+.donut-chart__legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.donut-chart__legend li { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 4px 8px; color: #4b6257; font-size: 13px; }
+.donut-chart__legend li strong { color: #23483a; }
+.donut-chart__legend li small { min-width: 38px; text-align: right; color: #718078; font-size: 12px; }
+.donut-chart__legend .result-bar { grid-column: 1 / -1; height: 6px; }
+.legend-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--fill); }
+@media (max-width: 520px) {
+  .donut-chart { grid-template-columns: 1fr; justify-items: center; }
+  .donut-chart__svg { max-width: 170px; }
+  .donut-chart__legend { width: 100%; }
+}
+
+/* Columnas (evolución del daño) */
+.column-chart { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; height: 220px; margin-top: 8px; }
+.column-chart__axis { display: flex; flex-direction: column; justify-content: space-between; height: calc(100% + 12px); transform: translateY(-6px); color: #89948e; font-size: 10px; text-align: right; }
+.column-chart__plot {
+  position: relative; display: flex; align-items: flex-end; gap: 4px; padding: 0 2px;
+  border-bottom: 1px solid #cfd9d3;
+  background: repeating-linear-gradient(to top, transparent 0, transparent calc(25% - 1px), #edf1ee calc(25% - 1px), #edf1ee 25%);
+}
+.column-chart__col { position: relative; flex: 1 1 0; max-width: 36px; height: 100%; display: flex; align-items: flex-end; }
+.column-chart__bar { display: block; width: 100%; border-radius: 4px 4px 0 0; background: var(--fill); transition: filter .15s ease; }
+.column-chart__col:hover .column-chart__bar { filter: brightness(.88); }
+.column-chart__col::after {
+  content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  white-space: pre; padding: 6px 9px; border-radius: 8px; background: #1f3a2f; color: #fff; font-size: 11px; line-height: 1.4;
+  pointer-events: none; opacity: 0; transition: opacity .12s ease; z-index: 2;
+}
+.column-chart__col:hover::after { opacity: 1; }
+.column-chart__col:first-child::after { left: 0; transform: none; }
+.column-chart__col:last-child::after { left: auto; right: 0; transform: none; }
+
 /* Selector de tejido del aguacate */
 .tissue-selector { margin-top: 10px; }
 .tissue-selector button { display: grid; gap: 2px; padding: 10px 12px; text-align: center; }
