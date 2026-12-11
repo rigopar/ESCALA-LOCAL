@@ -22,22 +22,41 @@ recuperación de contraseña, ambos opcionales, usan internet.
 
 ## Guía de instalación del servidor
 
-Se hace **una sola vez** en la laptop que será el servidor. Toma unos 20 minutos.
+Se hace **una sola vez** en la laptop que será el servidor, en este orden. Toma unos
+20 minutos y necesita internet para descargar los programas y las dependencias.
 
-### 1. Requisitos
+| Paso | Qué se hace |
+|---|---|
+| [Paso 1](#paso-1-instalar-los-programas) | Instalar PostgreSQL 18, Python 3.14, Node.js 24 y Git |
+| [Paso 2](#paso-2-descargar-el-proyecto) | Descargar el proyecto |
+| [Paso 3](#paso-3-configurar-el-servidor) | Ejecutar `configurar_servidor_local.bat` |
+| [Paso 4](#paso-4-crear-la-cuenta-de-administrador) | Crear la cuenta de administrador |
+| [Paso 5](#paso-5-telegram-y-correo-opcional) | Telegram y correo (opcional) |
+| [Paso 6](#paso-6-probar) | Probar en la laptop servidor |
+| [Paso 7](#paso-7-abrir-el-servidor-a-la-red-local) | Ejecutar `configurar_red_local.bat` |
 
-Instala en la laptop servidor (Windows 10 u 11):
+### Paso 1. Instalar los programas
 
-| Programa | Versión | Notas |
-|---|---|---|
-| [PostgreSQL](https://www.postgresql.org/download/windows/) | 16 o más reciente | El instalador incluye **pgAdmin 4**. Anota la contraseña que elijas para el usuario `postgres`: se pide en el paso 3. Deja el puerto 5432. |
-| [Python](https://www.python.org/downloads/windows/) | **3.11 a 3.14** | **No uses 3.15**: la segmentación YOLO (onnxruntime) aún no funciona con esa versión. En el instalador deja marcado *py launcher*. |
-| [Node.js](https://nodejs.org/) | LTS | Solo se usa para compilar la página. |
-| [Git](https://git-scm.com/download/win) | Cualquiera | Opcional: también puedes descargar el proyecto como ZIP. |
+En la laptop servidor (Windows 10 u 11 de 64 bits), instala:
 
-Durante la instalación se necesita internet para descargar las dependencias.
+| Programa | Versión recomendada | Versiones que funcionan | Notas |
+|---|---|---|---|
+| [PostgreSQL](https://www.postgresql.org/download/windows/) | **18** (probado con 18.7) | 16, 17 o 18 | Usa el instalador de EDB; incluye **pgAdmin 4**. Anota la contraseña que elijas para el usuario `postgres`: se pide en el paso 3. Deja el puerto **5432**. No hace falta instalar *Stack Builder*. |
+| [Python](https://www.python.org/downloads/windows/) | **3.14** (probado con 3.14.3) | 3.11, 3.12, 3.13 o 3.14 | **No uses 3.15**: la segmentación YOLO (onnxruntime) aún no funciona con esa versión. Si ya la tienes, instala también la 3.14: el proyecto elige sola una versión compatible. En el instalador deja marcado *py launcher*. |
+| [Node.js](https://nodejs.org/) | **24 LTS** (probado con 24.21) | 22 o 24 LTS | Solo se usa para compilar la página. Incluye npm. |
+| [Git](https://git-scm.com/download/win) | **2.51** o más reciente | Cualquiera | Opcional: también puedes descargar el proyecto como ZIP. |
 
-### 2. Descargar el proyecto
+Para comprobar lo instalado, abre una ventana **nueva** de PowerShell:
+
+```powershell
+py -0        # debe aparecer 3.14 (o 3.11, 3.12, 3.13)
+node -v      # v24.x
+git --version
+```
+
+PostgreSQL queda como servicio de Windows (`postgresql-x64-18`) y arranca solo con el equipo.
+
+### Paso 2. Descargar el proyecto
 
 Abre PowerShell y clona el repositorio en una carpeta sin espacios, por ejemplo `C:\ESCALA`:
 
@@ -47,12 +66,12 @@ git clone https://github.com/rigopar/ESCALA-LOCAL.git C:\ESCALA
 
 Sin Git: en GitHub usa **Code → Download ZIP** y descomprímelo en `C:\ESCALA`.
 
-### 3. Configurar el servidor
+### Paso 3. Configurar el servidor
 
 En la carpeta del proyecto, da doble clic en **`configurar_servidor_local.bat`**. Hace lo siguiente:
 
 1. Crea el entorno de Python (`.venv`) e instala las dependencias del backend y del frontend.
-2. Pide la contraseña del usuario `postgres` (la del paso 1). Con ella crea el usuario
+2. Pide la contraseña del usuario `postgres` (la que elegiste en el paso 1). Con ella crea el usuario
    de base de datos `escala` con una contraseña aleatoria, crea la base `escala` y sus
    tablas ([backend/schema_local.sql](backend/schema_local.sql)).
 3. Crea `backend/.env` a partir de [backend/.env.example](backend/.env.example), con la
@@ -62,7 +81,7 @@ En la carpeta del proyecto, da doble clic en **`configurar_servidor_local.bat`**
 
 Puedes volver a ejecutarlo sin perder datos.
 
-### 4. Crear la cuenta de administrador
+### Paso 4. Crear la cuenta de administrador
 
 No hay registro público: el administrador crea las cuentas desde la aplicación.
 Para crear el primer administrador, abre PowerShell en la carpeta del proyecto:
@@ -75,11 +94,11 @@ cd backend
 Te pide la contraseña (no se ve al escribirla). El mismo comando sirve después para
 restablecer la contraseña del administrador si se olvida.
 
-> **¿Vienes de otro servidor?** En lugar de este paso, restaura un respaldo
+> **¿Vienes de otro servidor?** En lugar de este paso 4, restaura un respaldo
 > (ver [Mover el servidor a otra laptop](#mover-el-servidor-a-otra-laptop)): trae
 > los usuarios, el administrador, los análisis y las imágenes.
 
-### 5. Telegram y correo (opcional)
+### Paso 5. Telegram y correo (opcional)
 
 Edita `backend/.env` con el Bloc de notas:
 
@@ -94,14 +113,14 @@ Si los dejas vacíos, la aplicación funciona igual, solo sin esas funciones.
 > `backend/.env` contiene claves: no lo subas al repositorio (ya está en `.gitignore`)
 > ni lo compartas por chat.
 
-### 6. Probar
+### Paso 6. Probar
 
 Doble clic en el acceso directo **Escala** del escritorio. Enciende PostgreSQL si
 estuviera apagado, arranca el servidor en una ventana minimizada
 **«ESCALA - servidor»** y abre <http://localhost:8000>. Entra con la cuenta de
 administrador.
 
-### 7. Abrir el servidor a la red local
+### Paso 7. Abrir el servidor a la red local
 
 Doble clic en **`configurar_red_local.bat`** y acepta el permiso de administrador:
 
@@ -189,14 +208,15 @@ imágenes del equipo. Pide escribir `SI` para confirmar.
 ## Mover el servidor a otra laptop
 
 1. En la laptop anterior, cierra «ESCALA - servidor» y haz un respaldo (ver arriba).
-2. En la laptop nueva, sigue los pasos 1 a 3 de la guía de instalación.
+2. En la laptop nueva, sigue los pasos 1, 2 y 3 de la guía de instalación.
 3. Copia a la laptop nueva:
    - la carpeta del respaldo dentro de `respaldos\`;
    - `backend/.env` de la laptop anterior, **por USB**. Conserva el token de Telegram y
-     el correo. Cópialo **antes** del paso 3 de la guía, o vuelve a ejecutar
+     el correo. Cópialo **antes** del paso 3, o vuelve a ejecutar
      `configurar_servidor_local.bat` después de copiarlo, para que se actualice la
      conexión a la base.
-4. Ejecuta **`restaurar_respaldo.bat`** y luego **`configurar_red_local.bat`**.
+4. Ejecuta **`restaurar_respaldo.bat`** (sustituye al paso 4) y luego
+   **`configurar_red_local.bat`** (paso 7).
 5. **Solo una laptop puede tener Escala encendido con el mismo bot de Telegram.** En la
    laptop anterior ya no abras el acceso directo; entra como cliente.
 
@@ -217,8 +237,10 @@ imágenes del equipo. Pide escribir `SI` para confirmar.
 
 | Problema | Solución |
 |---|---|
-| `configurar_servidor_local.bat` falla al instalar `onnxruntime` | Python 3.15 no es compatible. Instala Python 3.14 o 3.13 y vuelve a ejecutarlo: el entorno se recrea solo. |
-| «No se encontró el servicio de PostgreSQL» | Instala PostgreSQL, o enciende el servicio `postgresql-x64-NN` en *Servicios* de Windows. |
+| `configurar_servidor_local.bat` falla al instalar `onnxruntime` | Python 3.15 no es compatible. Instala Python 3.14 y vuelve a ejecutarlo: el entorno se recrea solo. |
+| «Se requiere Python con el comando py» o «Se requieren Node.js y npm» | Falta instalar ese programa (paso 1), o abre una ventana nueva después de instalarlo. |
+| «No se encontró el servicio de PostgreSQL» | Instala PostgreSQL 18 (paso 1), o enciende el servicio `postgresql-x64-18` en *Servicios* de Windows. |
+| El paso 3 rechaza la contraseña de `postgres` | Es la que elegiste al instalar PostgreSQL. Si no la recuerdas: en `C:\Program Files\PostgreSQL8\data\pg_hba.conf` cambia `scram-sha-256` por `trust`, reinicia el servicio `postgresql-x64-18`, entra a pgAdmin 4 sin contraseña y asígnale una nueva al usuario `postgres` (*Login/Group Roles → postgres → Definition*). Después regresa `pg_hba.conf` a `scram-sha-256` y reinicia el servicio. |
 | Las laptops cliente no cargan la página | Revisa que «ESCALA - servidor» esté abierta, que estén en la misma red y vuelve a ejecutar `configurar_red_local.bat`. Prueba con la IP en lugar del nombre. Si sigue sin cargar, la red aísla a los equipos (ver *Cambiar de red*). |
 | La dirección con IP dejó de funcionar | La IP cambió: `configurar_red_local.bat` muestra la nueva. Reserva la IP en el router. |
 | Telegram no responde | Hay otro equipo con Escala encendido usando el mismo bot: apágalo. |
@@ -229,8 +251,7 @@ imágenes del equipo. Pide escribir `SI` para confirmar.
 
 ## Desarrollo
 
-Requisitos: los mismos de la guía de instalación, con la base de datos ya configurada
-(paso 3).
+Requisitos: los programas del paso 1 y la base de datos configurada (paso 3).
 
 ```powershell
 .\preparar.bat     # entorno de Python y dependencias (la primera vez o si cambian)
