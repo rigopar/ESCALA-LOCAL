@@ -47,13 +47,25 @@ def validar_contrasena_nueva(contrasena: str) -> str:
 ContrasenaNueva = Annotated[str, Field(min_length=8, max_length=72, examples=["Jitomate2026"])]
 
 
-class RegistroEntrada(BaseModel):
+class NuevoUsuarioEntrada(BaseModel):
+    """Cuenta que da de alta el administrador; puede iniciar sesión de inmediato."""
     nombre: Nombre = Field(examples=["Ana López"])
     correo: Correo = Field(examples=["ana@ejemplo.com"])
     contrasena: ContrasenaNueva
+    rol: Literal["usuario", "administrador"] = "usuario"
 
     _correo = field_validator("correo")(validar_correo)
     _contrasena = field_validator("contrasena")(validar_contrasena_nueva)
+
+
+class ContrasenaAdminEntrada(BaseModel):
+    contrasena: ContrasenaNueva
+
+    _contrasena = field_validator("contrasena")(validar_contrasena_nueva)
+
+
+class ActivoEntrada(BaseModel):
+    activo: bool
 
 
 class TratamientoEntrada(BaseModel):
@@ -84,14 +96,6 @@ class Mensaje(BaseModel):
 class LoginEntrada(BaseModel):
     correo: Correo = Field(examples=["ana@ejemplo.com"])
     contrasena: str = Field(min_length=1, max_length=200, examples=["Jitomate2026"])
-
-
-class GoogleEntrada(BaseModel):
-    credencial: str = Field(min_length=20, max_length=5000, description="ID token que entrega Google")
-
-
-class GoogleConfig(BaseModel):
-    client_id: str | None = Field(description="Client ID público de Google; null si está apagado")
 
 
 class UsuarioPublico(BaseModel):

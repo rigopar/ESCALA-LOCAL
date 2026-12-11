@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:local": "tsc -b && vite build --mode servidor",
     "lint": "oxlint",
     "preview": "vite preview"
   },
@@ -18,9 +19,6 @@
     "react-dom": "^19.2.8"
   },
   "devDependencies": {
-    "@types/gapi": "^0.0.47",
-    "@types/google.accounts": "^0.0.18",
-    "@types/google.picker": "^0.0.52",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",

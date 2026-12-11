@@ -21,3 +21,11 @@ backend/datasets/fruit_damage/labels/test/*
 !backend/datasets/fruit_damage/labels/train/.gitkeep
 !backend/datasets/fruit_damage/labels/val/.gitkeep
 !backend/datasets/fruit_damage/labels/test/.gitkeep
+
+# Servidor local: imágenes guardadas por la app y copia del .env de Supabase
+datos_locales/
+backend/.env.respaldo-*
+
+# Servidor en red local: respaldos y accesos generados para las laptops cliente
+respaldos/
+para_clientes/

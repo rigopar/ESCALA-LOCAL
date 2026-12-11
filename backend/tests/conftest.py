@@ -1,4 +1,9 @@
 """Utilidades compartidas: cliente de la API e imágenes sintéticas de prueba."""
+import os
+
+# Las imágenes sintéticas están pensadas para el analizador OpenCV; el .env del servidor usa "auto" (YOLO).
+os.environ["ESCALA_ANALYZER"] = "opencv"
+
 import cv2
 import numpy as np
 import pytest

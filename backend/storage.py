@@ -1,173 +1,164 @@
-"""Acceso privado a Supabase Storage desde el backend."""
-import json
-import logging
-import os
-from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlsplit
-from urllib.request import Request, urlopen
+"""Almacenamiento privado de imágenes en el disco del servidor local.
 
-from fastapi import HTTPException
+Sustituye a Supabase Storage. Las funciones conservan los mismos nombres y firmas
+que tenían con Supabase, así que el resto del backend no cambia:
+
+- Los archivos se guardan en ESCALA_ALMACENAMIENTO_DIR (por defecto la carpeta
+  ``datos_locales/archivos`` en la raíz del proyecto).
+- Los "enlaces firmados" apuntan a ``/api/archivos/<ruta>`` con una fecha de
+  vencimiento y una firma HMAC (derivada de JWT_SECRETO). Sin firma válida o ya
+  vencida, la API responde 404, igual que un bucket privado.
+- ESCALA_URL_PUBLICA es opcional: si el frontend se sirve desde otro origen
+  (por ejemplo ``npm run dev`` en el puerto 5173), pon ahí la URL de la API
+  (``http://localhost:8000``) para que los enlaces sean absolutos.
+"""
+import hashlib
+import hmac
+import logging
+import mimetypes
+import os
+import time
+from pathlib import Path
+from urllib.parse import quote
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
 
 log = logging.getLogger("escala.storage")
 
+RAIZ_PROYECTO = Path(__file__).resolve().parent.parent
+router = APIRouter(prefix="/api/archivos", tags=["Archivos"])
 
-def _configuracion() -> tuple[str, str, str]:
-    base_url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
-    clave = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
-    bucket = os.getenv("SUPABASE_STORAGE_BUCKET", "escala-analisis").strip()
-    partes = urlsplit(base_url)
-    if partes.scheme != "https" or not partes.netloc:
-        raise HTTPException(503, "Configura SUPABASE_URL con la URL HTTPS del proyecto.")
-    if not clave:
-        raise HTTPException(
-            503,
-            "Falta SUPABASE_SERVICE_ROLE_KEY para acceder al bucket privado desde el backend.",
-        )
-    if not bucket:
-        raise HTTPException(503, "SUPABASE_STORAGE_BUCKET no puede estar vacío.")
-    return base_url, clave, bucket
+
+def _carpeta() -> Path:
+    configurada = os.getenv("ESCALA_ALMACENAMIENTO_DIR", "").strip()
+    carpeta = Path(configurada) if configurada else RAIZ_PROYECTO / "datos_locales" / "archivos"
+    return carpeta.resolve()
+
+
+def _secreto() -> bytes:
+    secreto = os.getenv("JWT_SECRETO", "").strip()
+    if not secreto:
+        raise HTTPException(503, "Falta JWT_SECRETO para firmar los enlaces de los archivos.")
+    return hashlib.sha256(b"escala-archivos:" + secreto.encode("utf-8")).digest()
+
+
+def _ruta_segura(ruta: str) -> Path:
+    """Convierte la ruta lógica (``12/abc/vista-1/original.jpg``) en un archivo dentro de la carpeta."""
+    carpeta = _carpeta()
+    limpia = (ruta or "").replace("\\", "/").strip("/")
+    if not limpia or any(parte in ("", ".", "..") for parte in limpia.split("/")):
+        raise HTTPException(400, "Ruta de archivo inválida.")
+    destino = (carpeta / limpia).resolve()
+    if carpeta != destino and carpeta not in destino.parents:
+        raise HTTPException(400, "Ruta de archivo inválida.")
+    return destino
+
+
+def _firma(ruta: str, expira: int) -> str:
+    mensaje = f"{ruta}\n{expira}".encode("utf-8")
+    return hmac.new(_secreto(), mensaje, hashlib.sha256).hexdigest()
 
 
 def verificar_configuracion() -> None:
-    _configuracion()
-
-
-def _solicitar(
-    metodo: str,
-    url: str,
-    clave: str,
-    *,
-    contenido: bytes | None = None,
-    tipo_contenido: str = "application/json",
-    extra: dict[str, str] | None = None,
-) -> bytes:
-    encabezados = {
-        "apikey": clave,
-        "Authorization": f"Bearer {clave}",
-        "Content-Type": tipo_contenido,
-        **(extra or {}),
-    }
-    solicitud = Request(url, data=contenido, headers=encabezados, method=metodo)
+    carpeta = _carpeta()
     try:
-        with urlopen(solicitud, timeout=30) as respuesta:
-            return respuesta.read()
-    except HTTPError as error:
-        log.warning("Supabase Storage respondió HTTP %s.", error.code)
-        raise HTTPException(502, "Supabase Storage rechazó la operación solicitada.") from error
-    except URLError as error:
-        log.error("No se pudo conectar con Supabase Storage (%s).", type(error).__name__)
-        raise HTTPException(503, "No se pudo conectar con Supabase Storage.") from error
+        carpeta.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        log.error("No se pudo crear la carpeta de archivos (%s).", type(error).__name__)
+        raise HTTPException(503, "No se pudo preparar la carpeta local de archivos.") from error
+    _secreto()
 
 
 def subir_objeto(ruta: str, contenido: bytes, tipo_contenido: str, *, reemplazar: bool = False) -> None:
-    """Sube un objeto. Con reemplazar=True sobrescribe el que ya exista en esa ruta."""
-    base_url, clave, bucket = _configuracion()
-    destino = (
-        f"{base_url}/storage/v1/object/{quote(bucket, safe='')}/"
-        f"{quote(ruta, safe='/')}"
-    )
-    _solicitar(
-        "POST",
-        destino,
-        clave,
-        contenido=contenido,
-        tipo_contenido=tipo_contenido,
-        extra={"x-upsert": "true"} if reemplazar else None,
-    )
+    """Guarda un archivo. Con reemplazar=False falla si ya existe (como Supabase sin upsert)."""
+    destino = _ruta_segura(ruta)
+    if destino.exists() and not reemplazar:
+        raise HTTPException(502, "Ya existe un archivo en esa ruta.")
+    try:
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        temporal = destino.with_name(destino.name + ".tmp")
+        temporal.write_bytes(contenido)
+        os.replace(temporal, destino)
+    except OSError as error:
+        log.error("No se pudo escribir un archivo local (%s).", type(error).__name__)
+        raise HTTPException(503, "No se pudo guardar el archivo en el servidor.") from error
+
+
+def _enlace(ruta: str, segundos: int) -> str:
+    limpia = ruta.replace("\\", "/").strip("/")
+    expira = int(time.time()) + int(segundos)
+    base = os.getenv("ESCALA_URL_PUBLICA", "").strip().rstrip("/")
+    return f"{base}/api/archivos/{quote(limpia, safe='/')}?expira={expira}&firma={_firma(limpia, expira)}"
 
 
 def crear_url_firmada(ruta: str, segundos: int = 600) -> str:
-    base_url, clave, bucket = _configuracion()
-    destino = (
-        f"{base_url}/storage/v1/object/sign/{quote(bucket, safe='')}/"
-        f"{quote(ruta, safe='/')}"
-    )
-    respuesta = _solicitar(
-        "POST",
-        destino,
-        clave,
-        contenido=json.dumps({"expiresIn": segundos}).encode("utf-8"),
-    )
-    try:
-        firmado = json.loads(respuesta)["signedURL"]
-    except (json.JSONDecodeError, KeyError, TypeError) as error:
-        raise HTTPException(502, "Supabase Storage devolvió un enlace de descarga inválido.") from error
-    if not isinstance(firmado, str) or not firmado:
-        raise HTTPException(502, "Supabase Storage devolvió un enlace de descarga inválido.")
-    if firmado.startswith("https://"):
-        return firmado
-    prefijo = "/storage/v1"
-    return f"{base_url}{firmado if firmado.startswith(prefijo) else prefijo + '/' + firmado.lstrip('/')}"
+    _ruta_segura(ruta)
+    return _enlace(ruta, segundos)
 
 
 def crear_urls_firmadas(rutas: list[str], segundos: int = 600) -> dict[str, str | None]:
-    """Enlaces temporales para varias rutas con una sola petición a Supabase.
-
-    Si una ruta no existe o falla, su valor es None; no se cae toda la lista.
-    """
-    if not rutas:
-        return {}
-    base_url, clave, bucket = _configuracion()
-    destino = f"{base_url}/storage/v1/object/sign/{quote(bucket, safe='')}"
-    respuesta = _solicitar(
-        "POST",
-        destino,
-        clave,
-        contenido=json.dumps({"expiresIn": segundos, "paths": rutas}).encode("utf-8"),
-    )
-    try:
-        elementos = json.loads(respuesta)
-        if not isinstance(elementos, list):
-            raise TypeError
-    except (json.JSONDecodeError, TypeError) as error:
-        raise HTTPException(502, "Supabase Storage devolvió enlaces de descarga inválidos.") from error
-    prefijo = "/storage/v1"
-    enlaces: dict[str, str | None] = {ruta: None for ruta in rutas}
-    for elemento in elementos:
-        if not isinstance(elemento, dict) or elemento.get("error"):
-            continue
-        ruta, firmado = elemento.get("path"), elemento.get("signedURL")
-        if ruta not in enlaces or not isinstance(firmado, str) or not firmado:
-            continue
-        if firmado.startswith("https://"):
-            enlaces[ruta] = firmado
-        else:
-            enlaces[ruta] = f"{base_url}{firmado if firmado.startswith(prefijo) else prefijo + '/' + firmado.lstrip('/')}"
+    """Enlaces temporales para varias rutas. Si un archivo no existe, su valor es None."""
+    enlaces: dict[str, str | None] = {}
+    for ruta in rutas:
+        try:
+            enlaces[ruta] = _enlace(ruta, segundos) if _ruta_segura(ruta).is_file() else None
+        except HTTPException as error:
+            if error.status_code == 400:
+                enlaces[ruta] = None
+            else:
+                raise
     return enlaces
 
 
 def obtener_objeto_opcional(ruta: str) -> bytes | None:
-    base_url, clave, bucket = _configuracion()
-    destino = (
-        f"{base_url}/storage/v1/object/authenticated/{quote(bucket, safe='')}/"
-        f"{quote(ruta, safe='/')}"
-    )
-    solicitud = Request(
-        destino,
-        headers={"apikey": clave, "Authorization": f"Bearer {clave}"},
-        method="GET",
-    )
+    destino = _ruta_segura(ruta)
     try:
-        with urlopen(solicitud, timeout=30) as respuesta:
-            return respuesta.read()
-    except HTTPError as error:
-        if error.code == 404:
-            return None
-        log.warning("Supabase Storage respondió HTTP %s al descargar un objeto.", error.code)
-        raise HTTPException(502, "Supabase Storage rechazó la descarga solicitada.") from error
-    except URLError as error:
-        log.error("No se pudo conectar con Supabase Storage (%s).", type(error).__name__)
-        raise HTTPException(503, "No se pudo conectar con Supabase Storage.") from error
+        return destino.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        log.error("No se pudo leer un archivo local (%s).", type(error).__name__)
+        raise HTTPException(503, "No se pudo leer el archivo del servidor.") from error
 
 
 def eliminar_objetos(rutas: list[str]) -> None:
-    if not rutas:
-        return
-    base_url, clave, bucket = _configuracion()
-    destino = f"{base_url}/storage/v1/object/{quote(bucket, safe='')}"
-    _solicitar(
-        "DELETE",
+    carpeta = _carpeta()
+    for ruta in rutas:
+        destino = _ruta_segura(ruta)
+        try:
+            destino.unlink(missing_ok=True)
+        except OSError as error:
+            log.error("No se pudo borrar un archivo local (%s).", type(error).__name__)
+            raise HTTPException(503, "No se pudo borrar el archivo del servidor.") from error
+        # Quita las carpetas que quedaron vacías (operación, vista, usuario)
+        padre = destino.parent
+        while padre != carpeta and carpeta in padre.parents:
+            try:
+                padre.rmdir()
+            except OSError:
+                break
+            padre = padre.parent
+
+
+@router.get("/{ruta:path}", include_in_schema=False)
+def descargar(ruta: str, expira: int = 0, firma: str = ""):
+    """Entrega un archivo si el enlace está firmado y vigente; si no, 404 (no revela si existe)."""
+    limpia = ruta.replace("\\", "/").strip("/")
+    no_encontrado = HTTPException(404, "El archivo no existe o el enlace venció.")
+    if expira < int(time.time()) or not firma:
+        raise no_encontrado
+    if not hmac.compare_digest(firma, _firma(limpia, expira)):
+        raise no_encontrado
+    try:
+        destino = _ruta_segura(limpia)
+    except HTTPException:
+        raise no_encontrado from None
+    if not destino.is_file():
+        raise no_encontrado
+    tipo = mimetypes.guess_type(destino.name)[0] or "application/octet-stream"
+    return FileResponse(
         destino,
-        clave,
-        contenido=json.dumps({"prefixes": rutas}).encode("utf-8"),
+        media_type=tipo,
+        headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"},
     )

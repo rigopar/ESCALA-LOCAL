@@ -35,14 +35,14 @@ def obtener_secreto_webhook() -> str:
     return secreto
 
 
-def _api(metodo: str, datos: dict) -> dict:
+def _api(metodo: str, datos: dict, tiempo_espera: float = 8) -> dict:
     solicitud = Request(
         f"https://api.telegram.org/bot{_token()}/{metodo}",
         data=json.dumps(datos).encode("utf-8"),
         headers={"Accept": "application/json", "Content-Type": "application/json"},
     )
     try:
-        with urlopen(solicitud, timeout=8) as respuesta:
+        with urlopen(solicitud, timeout=tiempo_espera) as respuesta:
             contenido = respuesta.read()
     except (HTTPError, URLError, TimeoutError, OSError) as error:
         raise TelegramAPIError("Telegram no pudo completar la solicitud.") from error
@@ -111,3 +111,17 @@ def configurar_webhook() -> None:
             "allowed_updates": ["message"],
         },
     )
+
+
+def eliminar_webhook() -> None:
+    """Quita el webhook para poder recibir mensajes con getUpdates (modo polling)."""
+    _api("deleteWebhook", {"drop_pending_updates": False})
+
+
+def obtener_actualizaciones(desplazamiento: int | None, espera_segundos: int = 25) -> list[dict]:
+    """Long polling: espera hasta espera_segundos a que lleguen mensajes nuevos."""
+    datos: dict = {"timeout": espera_segundos, "allowed_updates": ["message"]}
+    if desplazamiento is not None:
+        datos["offset"] = desplazamiento
+    resultado = _api("getUpdates", datos, tiempo_espera=espera_segundos + 10).get("result")
+    return [r for r in resultado if isinstance(r, dict)] if isinstance(resultado, list) else []

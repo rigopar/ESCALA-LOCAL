@@ -1,6 +1,6 @@
 """Aprobación de cuentas por un administrador.
 
-Con `ESCALA_REQUIERE_APROBACION=true`, las cuentas nuevas (por registro o por Google) nacen
+Con `ESCALA_REQUIERE_APROBACION=true`, las cuentas nuevas nacen
 "pendiente" y no pueden entrar hasta que un administrador las apruebe. Las cuentas que ya
 existían quedan "aprobada" (valor por defecto de la columna), así que nadie pierde el acceso.
 """
@@ -23,7 +23,10 @@ from database import get_db
 from clasificacion import clasificar_grado
 from exportacion import MIME_XLSX, ZONA, FilaExportacion, generar_libro
 from models import Analisis, Usuario
-from schemas import AnalisisArchivo, ArchivoSalida, Error, ResumenAdmin, SolicitudSalida
+from schemas import (
+    ActivoEntrada, AnalisisArchivo, ArchivoSalida, ContrasenaAdminEntrada, Error, NuevoUsuarioEntrada,
+    ResumenAdmin, SolicitudSalida, UsuarioPublico,
+)
 from seguridad import cifrar_contrasena, requiere_administrador
 
 log = logging.getLogger("escala.administracion")
@@ -166,6 +169,103 @@ def aprobar(usuario_id: int, tareas: BackgroundTasks, _admin: Usuario = Depends(
 def rechazar(usuario_id: int, tareas: BackgroundTasks, _admin: Usuario = Depends(requiere_administrador),
              db: Session = Depends(get_db)):
     return _decidir(db, tareas, usuario_id, "rechazada")
+
+
+# --- Usuarios -------------------------------------------------------------------
+# No hay registro público: el administrador crea las cuentas y estas entran directo
+# (sin verificación de correo ni aprobación).
+
+CORREO_REPETIDO_ADMIN = "Ya existe una cuenta con ese correo."
+
+
+def _usuario_gestionable(db: Session, usuario_id: int) -> Usuario:
+    usuario = db.get(Usuario, usuario_id)
+    if usuario is None or usuario.eliminado_en is not None or usuario.correo.lower() == CORREO_ARCHIVO:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No existe esa cuenta.")
+    return usuario
+
+
+@router.get(
+    "/usuarios",
+    response_model=list[UsuarioPublico],
+    summary="Cuentas de Escala (administrador)",
+    responses={401: {"model": Error}, 403: {"model": Error}},
+)
+def listar_usuarios(_admin: Usuario = Depends(requiere_administrador), db: Session = Depends(get_db)):
+    return db.scalars(
+        select(Usuario).where(
+            Usuario.eliminado_en.is_(None),
+            func.lower(Usuario.correo) != CORREO_ARCHIVO,
+        ).order_by(Usuario.nombre, Usuario.id)
+    ).all()
+
+
+@router.post(
+    "/usuarios",
+    status_code=status.HTTP_201_CREATED,
+    response_model=UsuarioPublico,
+    summary="Crear una cuenta (administrador)",
+    responses={401: {"model": Error}, 403: {"model": Error}, 409: {"model": Error}, 422: {"model": Error}},
+)
+def crear_usuario(datos: NuevoUsuarioEntrada, _admin: Usuario = Depends(requiere_administrador),
+                  db: Session = Depends(get_db)):
+    """La cuenta queda activa, aprobada y con el correo confirmado: puede iniciar sesión de inmediato."""
+    if db.scalar(select(Usuario.id).where(func.lower(Usuario.correo) == datos.correo)) is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, CORREO_REPETIDO_ADMIN)
+    ahora = datetime.now(timezone.utc)
+    usuario = Usuario(
+        nombre=datos.nombre,
+        correo=datos.correo,
+        contrasena_hash=cifrar_contrasena(datos.contrasena),
+        rol=datos.rol,
+        estado="aprobada",
+        estado_actualizado_en=ahora,
+        correo_verificado_en=ahora,
+    )
+    db.add(usuario)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, CORREO_REPETIDO_ADMIN)
+    db.refresh(usuario)
+    return usuario
+
+
+@router.post(
+    "/usuarios/{usuario_id}/contrasena",
+    response_model=UsuarioPublico,
+    summary="Asignar una contraseña nueva a una cuenta (administrador)",
+    responses={401: {"model": Error}, 403: {"model": Error}, 404: {"model": Error}, 422: {"model": Error}},
+)
+def asignar_contrasena(usuario_id: int, datos: ContrasenaAdminEntrada,
+                       _admin: Usuario = Depends(requiere_administrador), db: Session = Depends(get_db)):
+    """Cierra las sesiones abiertas de esa cuenta y quita un posible bloqueo por intentos fallidos."""
+    usuario = _usuario_gestionable(db, usuario_id)
+    usuario.contrasena_hash = cifrar_contrasena(datos.contrasena)
+    usuario.contrasena_actualizada = datetime.now(timezone.utc).replace(microsecond=0)
+    usuario.intentos_fallidos = 0
+    usuario.bloqueado_hasta = None
+    db.commit()
+    db.refresh(usuario)
+    return usuario
+
+
+@router.post(
+    "/usuarios/{usuario_id}/activo",
+    response_model=UsuarioPublico,
+    summary="Activar o desactivar una cuenta (administrador)",
+    responses={401: {"model": Error}, 403: {"model": Error}, 404: {"model": Error}, 409: {"model": Error}},
+)
+def cambiar_activo(usuario_id: int, datos: ActivoEntrada,
+                   admin: Usuario = Depends(requiere_administrador), db: Session = Depends(get_db)):
+    usuario = _usuario_gestionable(db, usuario_id)
+    if usuario.id == admin.id and not datos.activo:
+        raise HTTPException(status.HTTP_409_CONFLICT, "No puedes desactivar tu propia cuenta.")
+    usuario.activo = datos.activo
+    db.commit()
+    db.refresh(usuario)
+    return usuario
 
 
 # --- Archivo del laboratorio ---------------------------------------------------

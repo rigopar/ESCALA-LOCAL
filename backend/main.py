@@ -13,13 +13,16 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
 import administracion
 import auth
 import analisis
 import exportacion
 import perfil
+import storage
 import tratamientos
+import telegram_polling
 import telegram_webhook
 from clasificacion import clasificar_grado, clasificar_nivel
 from database import estado_bd
@@ -34,7 +37,20 @@ app.include_router(tratamientos.router)
 app.include_router(exportacion.router)
 app.include_router(perfil.router)
 app.include_router(telegram_webhook.router)
+app.include_router(storage.router)
 app.add_exception_handler(RequestValidationError, manejar_validacion)
+
+
+# Servidor local: con TELEGRAM_MODO=polling el bot recibe mensajes sin webhook ni URL pública.
+@app.on_event("startup")
+def _iniciar_telegram_polling() -> None:
+    if os.getenv("TELEGRAM_MODO", "").strip().lower() == "polling":
+        telegram_polling.iniciar()
+
+
+@app.on_event("shutdown")
+def _detener_telegram_polling() -> None:
+    telegram_polling.detener()
 
 # Orígenes permitidos (RIE-17). Por defecto se acepta cualquiera, que es lo que
 # necesita la demo local. En el despliegue se define ESCALA_CORS_ORIGINS con el
@@ -762,3 +778,25 @@ async def analizar(
         "imagen_resaltada": vistas[0]["imagen_resaltada"],
         "metodo": "yolo-seg" if all(v.get("metodo") == "yolo-seg" for v in vistas) else "opencv",
     }
+
+
+# --- Frontend compilado (servidor local) ------------------------------------------
+# Si existe frontend/dist, la misma API entrega la página en http://localhost:8000.
+# Se registra al final para que todas las rutas /api/... tengan prioridad.
+CARPETA_FRONTEND = Path(
+    os.getenv("ESCALA_FRONTEND_DIR", "").strip()
+    or Path(__file__).resolve().parent.parent / "frontend" / "dist"
+).resolve()
+
+if (CARPETA_FRONTEND / "index.html").is_file():
+
+    @app.get("/{ruta:path}", include_in_schema=False)
+    def frontend(ruta: str):
+        if ruta == "api" or ruta.startswith("api/"):
+            raise HTTPException(404, "Not Found")
+        archivo = (CARPETA_FRONTEND / ruta).resolve() if ruta else CARPETA_FRONTEND / "index.html"
+        if ruta and CARPETA_FRONTEND in archivo.parents and archivo.is_file():
+            # El service worker y el HTML deben revisarse siempre para recibir actualizaciones
+            sin_cache = archivo.name in {"sw.js", "registerSW.js", "index.html", "manifest.webmanifest"}
+            return FileResponse(archivo, headers={"Cache-Control": "no-cache"} if sin_cache else None)
+        return FileResponse(CARPETA_FRONTEND / "index.html", headers={"Cache-Control": "no-cache"})

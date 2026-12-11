@@ -376,7 +376,7 @@ label.button { cursor: pointer; }
 .app-footer { margin-top: auto; padding: 18px 16px 14px; color: #89948e; font-size: 10px; line-height: 1.6; }
 
 .saved-card { display: grid; justify-items: start; gap: 10px; }
-.saved-card .result-metric { width: 100%; }
+.saved-card .result-metric, .saved-card .grade-scale { width: 100%; }
 .auth-success-icon, .confirmation-icon {
   display: grid;
   width: 52px;
@@ -652,10 +652,37 @@ label.button { cursor: pointer; }
 .grade-pill--tono-4 { background: #fcdccd; color: #93300c; }
 .grade-pill--tono-5 { background: #fbd9da; color: #9d1c22; }
 
-/* Barra de progreso del daño pegada al borde inferior de cada tarjeta */
-.record-card { position: relative; overflow: hidden; padding-bottom: 22px; }
-.record-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--track, #e6ece8); }
-.record-progress > span { display: block; height: 100%; background: var(--fill, #2f6b52); border-radius: 0 999px 999px 0; transition: width .6s ease; }
+/* Barra de daño pegada al borde inferior de cada tarjeta, con el porcentaje escrito */
+.record-card { position: relative; overflow: hidden; padding-bottom: 46px; }
+.record-progress {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 26px;
+  display: flex; align-items: center; background: var(--track, #e6ece8);
+}
+.record-progress__barra {
+  display: flex; align-items: center; justify-content: flex-end; height: 100%; min-width: 6px;
+  background: var(--fill, #2f6b52); border-radius: 0 999px 999px 0; transition: width .6s ease;
+}
+.record-progress__texto { padding: 0 12px; color: var(--ink, #1c3a2e); font-size: 12px; font-weight: 800; white-space: nowrap; }
+.record-progress--dentro .record-progress__barra { min-width: 120px; }
+.record-progress--dentro .record-progress__texto { color: #2b1a00; }
+.record-card .damage-badge { font-size: 15px; padding: 5px 12px; }
+
+/* Grado y escala completa del fruto (resultado y detalle) */
+.grade-scale { display: grid; gap: 14px; }
+.grade-scale__actual { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: #4f5d56; font-size: 15px; }
+.grade-badge { padding: 8px 16px; border-radius: 999px; color: #fff; font-size: 22px; font-weight: 800; }
+.grade-scale__titulo { color: #718078; font-size: 13px; }
+.grade-scale__lista {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none;
+}
+.grade-scale__lista li {
+  display: grid; justify-items: center; gap: 2px; padding: 10px 4px; border: 2px solid transparent;
+  border-radius: 10px; background: var(--track); color: var(--ink); text-align: center; opacity: .75;
+}
+.grade-scale__lista strong { font-size: 20px; line-height: 1.1; }
+.grade-scale__lista small { font-size: 11px; }
+.grade-scale__item--actual { border-color: var(--fill) !important; opacity: 1 !important; box-shadow: 0 2px 8px rgba(0, 0, 0, .08); }
+@media (max-width: 520px) { .grade-scale__lista { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
 /* Barras de estadísticas con el color del grado */
 .result-bar[class*="tono-"] { background: var(--track); }
@@ -828,11 +855,6 @@ label.button { cursor: pointer; }
   .profile-hero__acciones small { max-width: 190px; }
 }
 
-/* Inicio de sesión con Google */
-.google-acceso { display: grid; gap: 12px; margin-top: 4px; }
-.google-separador { display: flex; align-items: center; gap: 10px; color: #6a7f76; font-size: 13px; }
-.google-separador::before, .google-separador::after { content: ""; flex: 1; height: 1px; background: var(--line, #e3eae5); }
-.google-boton { display: flex; justify-content: center; min-height: 44px; }
 
 /* Equipo de desarrollo dentro de Soporte */
 .help-equipo { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line, #e3eae5); }
@@ -895,7 +917,3 @@ label.button { cursor: pointer; }
   .perfil-movil, .perfil-salir-movil { display: none; }
 }
 
-/* Botón alterno de acceso (Telegram): mismo aspecto que el de Google */
-.boton-alterno { display: flex; width: 100%; max-width: 300px; min-height: 40px; align-items: center; justify-content: center; gap: 10px; margin: 8px auto 0; padding: 0 12px; border: 1px solid #dadce0; border-radius: 4px; background: #fff; color: #3c4043; font-size: 14px; font-weight: 500; cursor: pointer; }
-.boton-alterno:hover { background: #f7f8f8; }
-.boton-alterno:focus-visible { outline: 2px solid #245a43; outline-offset: 2px; }

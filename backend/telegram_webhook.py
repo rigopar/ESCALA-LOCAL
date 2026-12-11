@@ -42,7 +42,11 @@ def webhook(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
     if not secreto or not hmac.compare_digest(secreto, esperado):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Webhook no autorizado.")
+    return procesar_actualizacion(actualizacion, db)
 
+
+def procesar_actualizacion(actualizacion: dict, db: Session) -> dict:
+    """Atiende un mensaje de Telegram. Lo usan el webhook y el modo polling (servidor local)."""
     mensaje = actualizacion.get("message")
     if not isinstance(mensaje, dict):
         return {"ok": True}

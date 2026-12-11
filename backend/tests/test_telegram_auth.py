@@ -55,22 +55,10 @@ def _preparar_telegram(monkeypatch, modulo=auth):
     return enviados
 
 
-def test_login_telegram_entrega_sesion_y_consume_codigo(api, monkeypatch):
+def test_ya_no_se_puede_entrar_con_telegram(api):
     cliente, _ = api
-    enviados = _preparar_telegram(monkeypatch)
-    solicitado = cliente.post("/api/auth/login-telegram/codigo", json={"correo": CORREO})
-    assert solicitado.status_code == 202
-    assert enviados == [("123456789", "123456", "Ana", "login_telegram")]
-
-    respuesta = cliente.post("/api/auth/login-telegram", json={"correo": CORREO, "codigo": "123456"})
-    assert respuesta.status_code == 200
-    assert respuesta.json()["usuario"]["correo"] == CORREO
-    headers = {"Authorization": f"Bearer {respuesta.json()['access_token']}"}
-    assert cliente.get("/api/auth/yo", headers=headers).status_code == 200
-    assert cliente.post(
-        "/api/auth/login-telegram",
-        json={"correo": CORREO, "codigo": "123456"},
-    ).status_code == 401
+    assert cliente.post("/api/auth/login-telegram/codigo", json={"correo": CORREO}).status_code in (404, 405)
+    assert cliente.post("/api/auth/login-telegram", json={"correo": CORREO, "codigo": "123456"}).status_code in (404, 405)
 
 
 def test_recuperar_contrasena_telegram_no_depende_de_celular(api, monkeypatch):
@@ -106,25 +94,14 @@ def test_recuperar_contrasena_telegram_no_depende_de_celular(api, monkeypatch):
 def test_solicitud_telegram_no_revela_si_existe_cuenta(api, monkeypatch):
     cliente, _ = api
     enviados = _preparar_telegram(monkeypatch)
-    existente = cliente.post("/api/auth/login-telegram/codigo", json={"correo": CORREO})
+    existente = cliente.post("/api/auth/recuperar-telegram/codigo", json={"correo": CORREO})
     inexistente = cliente.post(
-        "/api/auth/login-telegram/codigo",
+        "/api/auth/recuperar-telegram/codigo",
         json={"correo": "nadie@ejemplo.com"},
     )
     assert existente.status_code == inexistente.status_code == 202
     assert existente.json() == inexistente.json()
     assert len(enviados) == 1
-
-
-def test_login_telegram_bloqueado_si_la_cuenta_fue_rechazada(api, monkeypatch):
-    cliente, motor = api
-    _preparar_telegram(monkeypatch)
-    cliente.post("/api/auth/login-telegram/codigo", json={"correo": CORREO})
-    with Session(motor) as sesion:
-        sesion.execute(__import__("sqlalchemy").update(Usuario).values(estado="rechazada"))
-        sesion.commit()
-    r = cliente.post("/api/auth/login-telegram", json={"correo": CORREO, "codigo": "123456"})
-    assert r.status_code == 403 and "no fue aprobada" in r.json()["detail"]
 
 
 def test_config_de_telegram_refleja_si_esta_configurado(api, monkeypatch):

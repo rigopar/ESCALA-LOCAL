@@ -53,3 +53,10 @@ export function tonoGrado(grado: number, fruto: Fruto): number {
   const maximo = GRADO_MAXIMO[fruto]
   return Math.min(5, Math.round(1 + (grado - 1) * (4 / (maximo - 1))))
 }
+
+// Rango legible para la escala visual: "0 %", "1 % – 10 %", "11 % – 25 %", …
+export function rangoGradoCorto(grado: number, fruto: Fruto): string {
+  if (grado <= 0) return '0 %'
+  const limites = [0, ...LIMITES[fruto], 100]
+  return `${limites[grado - 1] + 1} % – ${limites[grado]} %`
+}

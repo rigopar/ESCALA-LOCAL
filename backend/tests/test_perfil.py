@@ -214,18 +214,15 @@ def test_codigo_al_celular_de_la_cuenta_usa_el_destino_del_servidor(api, monkeyp
         assert s.get(Usuario, 1).celular_verificado is False
 
 
-def test_cambiar_correo_con_smtp_pide_verificar(api, monkeypatch):
+def test_cambiar_correo_no_pide_verificar(api, monkeypatch):
     cliente, motor, h, *_ = api
     monkeypatch.setenv("SMTP_HOST", "smtp.ejemplo.com")
     enviados = []
     monkeypatch.setattr(perfil, "enviar_correo", lambda destino, *a: enviados.append(destino))
-    import auth
-    monkeypatch.setattr(auth, "enviar_correo", lambda destino, *a: enviados.append(destino))
     r = cliente.post("/api/perfil/correo", json={"correo": "nueva@ejemplo.com", "contrasena": CONTRASENA}, headers=h["ana"])
-    assert r.status_code == 200 and r.json()["requiere_verificacion"] is True
-    assert set(enviados) == {"ana@ejemplo.com", "nueva@ejemplo.com"}   # aviso al anterior y enlace al nuevo
-    assert cliente.get("/api/auth/yo", headers=h["ana"]).status_code == 200   # la sesión sigue abierta
-    assert cliente.post("/api/auth/login", json={"correo": "nueva@ejemplo.com", "contrasena": CONTRASENA}).status_code == 403
+    assert r.status_code == 200 and r.json()["requiere_verificacion"] is False
+    assert enviados == ["ana@ejemplo.com"]   # solo el aviso al correo anterior
+    assert cliente.post("/api/auth/login", json={"correo": "nueva@ejemplo.com", "contrasena": CONTRASENA}).status_code == 200
 
 
 def test_cambiar_contrasena(api):
@@ -301,7 +298,4 @@ def test_eliminar_cuenta_es_baja_logica(api):
     assert yo.status_code == 401 and "eliminada" in yo.json()["detail"]
     login = cliente.post("/api/auth/login", json={"correo": "ana@ejemplo.com", "contrasena": CONTRASENA})
     assert login.status_code == 403 and "eliminada" in login.json()["detail"]
-    # El correo no se puede volver a registrar y se explica por qué
-    registro = cliente.post("/api/auth/registro", json={"nombre": "Ana", "correo": "ana@ejemplo.com", "contrasena": "Aguacate2027"})
-    assert registro.status_code == 409 and "eliminada" in registro.json()["detail"]
 

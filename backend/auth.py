@@ -1,5 +1,6 @@
-"""Endpoints de autenticación: registro, inicio de sesión, usuario actual y
-recuperación de contraseña (RF-01, RF-02, RF-03)."""
+"""Endpoints de autenticación: inicio de sesión, usuario actual y recuperación de
+contraseña (RF-02, RF-03). No hay registro público: las cuentas las crea el
+administrador desde la pantalla Administración -> Usuarios."""
 import hashlib
 import html as html_lib
 import logging
@@ -8,25 +9,20 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
-from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, update
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from correo import enviar_correo, smtp_configurado
+from correo import enviar_correo
 from database import get_db
-import google_login
-from administracion import avisar_solicitud, requiere_aprobacion
 from models import TokenRecuperacion, Usuario, VerificacionCelular
 from schemas import (
-    CodigoTelegramEntrada, Error, GoogleConfig, TelegramConfig, GoogleEntrada, LoginEntrada, Mensaje, RecuperarCelularEntrada,
-    RecuperarEntrada, RegistroEntrada, RestablecerCelularEntrada, RestablecerEntrada,
-    RestablecerTelegramEntrada, TokenSalida, UsuarioPublico, VerificarEntrada,
+    Error, TelegramConfig, LoginEntrada, Mensaje, RecuperarCelularEntrada,
+    RecuperarEntrada, RestablecerCelularEntrada, RestablecerEntrada,
+    RestablecerTelegramEntrada, TokenSalida, UsuarioPublico,
 )
 from seguridad import (
-    HASH_FICTICIO, cifrar_contrasena, crear_token, crear_token_verificacion, get_usuario_actual,
-    HORAS_VERIFICACION, CUENTA_ELIMINADA, leer_token_verificacion, mensaje_cuenta_inactiva, minutos_expiracion,
-    verificar_contrasena,
+    HASH_FICTICIO, cifrar_contrasena, crear_token, get_usuario_actual,
+    mensaje_cuenta_inactiva, minutos_expiracion, verificar_contrasena,
 )
 import verificaciones_celular as otp
 import verificaciones_telegram as otp_telegram
@@ -43,59 +39,10 @@ CUENTA_PENDIENTE = "Tu cuenta está pendiente de aprobación. Un administrador l
 CUENTA_RECHAZADA = "Tu solicitud de cuenta no fue aprobada. Si crees que es un error, escribe al equipo de soporte."
 SOLICITUD_ENVIADA = "Recibimos tu solicitud. Un administrador la revisará y te avisaremos por correo cuando puedas entrar."
 CREDENCIALES_INCORRECTAS = "Correo o contraseña incorrectos."
-CORREO_SIN_VERIFICAR = "Verifica tu correo para entrar. Revisa tu bandeja o solicita otro enlace."
-RESPUESTA_REENVIAR = "Si hay una cuenta pendiente de verificar con ese correo, te enviamos un nuevo enlace."
-ENLACE_VERIFICACION_INVALIDO = "El enlace de verificación no es válido o ya venció. Solicita uno nuevo."
-
-
-def _correo_verificacion(usuario: Usuario, enlace: str) -> tuple[str, str, str]:
-    asunto = "Confirma tu correo en Escala"
-    texto = (
-        f"Hola, {usuario.nombre}.\n\n"
-        "Para terminar de crear tu cuenta de Escala, confirma que este correo es tuyo.\n"
-        f"Abre este enlace (vence en {HORAS_VERIFICACION} horas):\n\n"
-        f"{enlace}\n\n"
-        "Si no creaste esta cuenta, ignora este correo: no se activará."
-    )
-    html = (
-        f"<p>Hola, {html_lib.escape(usuario.nombre)}.</p>"
-        "<p>Para terminar de crear tu cuenta de Escala, confirma que este correo es tuyo.</p>"
-        f'<p><a href="{html_lib.escape(enlace)}">Confirmar mi correo</a></p>'
-        f"<p>El enlace vence en {HORAS_VERIFICACION} horas.</p>"
-        "<p>Si no creaste esta cuenta, ignora este correo: no se activará.</p>"
-    )
-    return asunto, texto, html
-
-
-def _enviar_verificacion(tareas: BackgroundTasks, usuario: Usuario) -> None:
-    enlace = f"{_url_frontend()}/?verificar={crear_token_verificacion(usuario)}"
-    tareas.add_task(enviar_correo, usuario.correo, *_correo_verificacion(usuario, enlace))
 
 
 def _url_frontend() -> str:
     return os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
-
-
-def _correo_bienvenida(usuario: Usuario) -> tuple[str, str, str]:
-    enlace = _url_frontend()
-    asunto = "Bienvenido a Escala"
-    texto = (
-        f"Hola, {usuario.nombre}.\n\n"
-        "¡Bienvenido a Escala! Tu cuenta quedó registrada con este correo.\n"
-        "Ya puedes iniciar sesión y analizar el daño superficial de tus jitomates y aguacates:\n\n"
-        f"{enlace}\n\n"
-        "Si no creaste esta cuenta, ignora este correo o usa \"¿Olvidaste tu contraseña?\" "
-        "en la pantalla de inicio de sesión para tomar el control de ella."
-    )
-    html = (
-        f"<p>Hola, {html_lib.escape(usuario.nombre)}.</p>"
-        "<p><strong>¡Bienvenido a Escala!</strong> Tu cuenta quedó registrada con este correo.</p>"
-        "<p>Ya puedes iniciar sesión y analizar el daño superficial de tus jitomates y aguacates.</p>"
-        f'<p><a href="{html_lib.escape(enlace)}">Ir a Escala</a></p>'
-        "<p>Si no creaste esta cuenta, ignora este correo o usa «¿Olvidaste tu contraseña?» "
-        "en la pantalla de inicio de sesión para tomar el control de ella.</p>"
-    )
-    return asunto, texto, html
 
 
 def _buscar_por_correo(db: Session, correo: str) -> Usuario | None:
@@ -115,49 +62,6 @@ def _bloqueado(minutos: int) -> HTTPException:
         f"Demasiados intentos fallidos. Inténtalo de nuevo en {minutos} {'minuto' if minutos == 1 else 'minutos'}.",
         headers={"Retry-After": str(minutos * 60)},
     )
-
-
-@router.post(
-    "/registro",
-    status_code=status.HTTP_201_CREATED,
-    response_model=UsuarioPublico,
-    summary="Crear una cuenta",
-    responses={409: {"model": Error, "description": "Correo repetido"},
-               422: {"model": Error, "description": "Datos inválidos"}},
-)
-def registro(datos: RegistroEntrada, tareas: BackgroundTasks, db: Session = Depends(get_db)):
-    """Crea una cuenta con rol `usuario`. La contraseña se guarda cifrada con bcrypt.
-    La cuenta queda pendiente hasta que la persona abra el enlace que se le envía por correo."""
-    existente = _buscar_por_correo(db, datos.correo)
-    if existente is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT,
-                            CUENTA_ELIMINADA if existente.eliminado_en is not None else CORREO_REPETIDO)
-
-    usuario = Usuario(
-        nombre=datos.nombre,
-        correo=datos.correo,
-        contrasena_hash=cifrar_contrasena(datos.contrasena),
-        estado="pendiente" if requiere_aprobacion() else "aprobada",
-    )
-    # Sin servidor de correo no hay forma de verificar: se confirma sola para no dejar a nadie fuera
-    verificacion_activa = smtp_configurado()
-    if not verificacion_activa:
-        usuario.correo_verificado_en = datetime.now(timezone.utc)
-    db.add(usuario)
-    try:
-        db.commit()
-    except IntegrityError:   # dos registros simultáneos con el mismo correo
-        db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, CORREO_REPETIDO)
-    db.refresh(usuario)
-    if usuario.estado == "pendiente":
-        avisar_solicitud(tareas, db, usuario)
-    # Se envía después de responder: el registro no espera al servidor de correo
-    if verificacion_activa:
-        _enviar_verificacion(tareas, usuario)
-    else:
-        tareas.add_task(enviar_correo, usuario.correo, *_correo_bienvenida(usuario))
-    return usuario
 
 
 @router.post(
@@ -201,9 +105,6 @@ def login(datos: LoginEntrada, db: Session = Depends(get_db)):
     if not usuario.activo:
         raise HTTPException(status.HTTP_403_FORBIDDEN, mensaje_cuenta_inactiva(usuario))
 
-    # Se avisa solo después de acertar la contraseña, para no revelar qué correos existen
-    if not usuario.verificado:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, CORREO_SIN_VERIFICAR)
     _exigir_aprobada(usuario)
 
     if usuario.intentos_fallidos or usuario.bloqueado_hasta:
@@ -219,7 +120,7 @@ def login(datos: LoginEntrada, db: Session = Depends(get_db)):
 
 
 RESPUESTA_CODIGO_TELEGRAM = (
-    "Si la cuenta está activa, verificada y tiene Telegram verificado, recibirás un código."
+    "Si la cuenta está activa y tiene Telegram verificado, recibirás un código."
 )
 CODIGO_TELEGRAM_INVALIDO = "El código no es válido, venció o fue usado."
 
@@ -237,7 +138,6 @@ def _solicitar_codigo_telegram(db: Session, correo: str, proposito: str) -> None
     if (
         usuario is None
         or not usuario.activo
-        or not usuario.verificado
         or not usuario.telegram_chat_id
         or usuario.telegram_verificado_en is None
     ):
@@ -260,134 +160,12 @@ def telegram_config():
     """Para que el frontend muestre u oculte las opciones de Telegram."""
     try:
         telegram_bot.validar_configuracion()
-        telegram_bot.obtener_secreto_webhook()
+        # En modo polling (servidor local) no hay webhook, así que no hace falta su secreto
+        if os.getenv("TELEGRAM_MODO", "").strip().lower() != "polling":
+            telegram_bot.obtener_secreto_webhook()
     except telegram_bot.TelegramConfigurationError:
         return TelegramConfig(habilitado=False)
     return TelegramConfig(habilitado=True)
-
-
-@router.post(
-    "/login-telegram/codigo",
-    status_code=status.HTTP_202_ACCEPTED,
-    response_model=Mensaje,
-    summary="Solicitar un código para iniciar sesión por Telegram",
-    responses={422: {"model": Error}, 503: {"model": Error}},
-)
-def solicitar_codigo_login_telegram(datos: RecuperarEntrada, db: Session = Depends(get_db)):
-    _solicitar_codigo_telegram(db, datos.correo, otp_telegram.PROPOSITO_LOGIN)
-    return Mensaje(detail=RESPUESTA_CODIGO_TELEGRAM)
-
-
-@router.post(
-    "/login-telegram",
-    response_model=TokenSalida,
-    summary="Iniciar sesión con un código de Telegram",
-    responses={401: {"model": Error}, 422: {"model": Error}, 503: {"model": Error}},
-)
-def login_telegram(datos: CodigoTelegramEntrada, db: Session = Depends(get_db)):
-    usuario = _buscar_por_correo(db, datos.correo)
-    if (
-        usuario is None
-        or not usuario.activo
-        or not usuario.verificado
-        or not usuario.telegram_chat_id
-        or usuario.telegram_verificado_en is None
-    ):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, CODIGO_TELEGRAM_INVALIDO)
-    _exigir_aprobada(usuario)   # una cuenta rechazada o revocada tampoco entra por Telegram
-
-    verificacion = otp_telegram.buscar_vigente(db, usuario.id, otp_telegram.PROPOSITO_LOGIN)
-    if verificacion is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, CODIGO_TELEGRAM_INVALIDO)
-    try:
-        correcto = otp_telegram.comprobar(verificacion, datos.codigo)
-    except RuntimeError as error:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "La autenticación por Telegram no está configurada en el servidor.",
-        ) from error
-    if not correcto:
-        db.commit()
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, CODIGO_TELEGRAM_INVALIDO)
-
-    db.commit()
-    return TokenSalida(
-        access_token=crear_token(usuario),
-        expira_en=minutos_expiracion() * 60,
-        usuario=UsuarioPublico.model_validate(usuario),
-    )
-
-
-@router.get(
-    "/google/config",
-    response_model=GoogleConfig,
-    summary="Client ID de Google para el botón de acceso",
-)
-def google_config():
-    """El Client ID es público. Si no hay ninguno configurado, la app oculta el botón."""
-    ids = google_login.client_ids()
-    return GoogleConfig(client_id=ids[0] if ids else None)
-
-
-@router.post(
-    "/google",
-    response_model=TokenSalida,
-    summary="Iniciar sesión con Google",
-    responses={401: {"model": Error, "description": "Token de Google inválido"},
-               403: {"model": Error, "description": "Correo sin verificar en Google o cuenta desactivada"},
-               503: {"model": Error, "description": "Inicio con Google no configurado"}},
-)
-def login_google(datos: GoogleEntrada, tareas: BackgroundTasks, db: Session = Depends(get_db)):
-    """Recibe el ID token de Google, lo verifica y entrega la sesión normal de Escala.
-
-    Si ya existe una cuenta con ese correo se une a ella (Google confirmó que el correo es de la
-    persona); si no, se crea una con una contraseña aleatoria que nadie conoce."""
-    try:
-        cuenta = google_login.verificar_credencial(datos.credencial)
-    except google_login.GoogleNoConfigurado as error:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error))
-    except google_login.CredencialInvalida as error:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(error))
-    if not cuenta.correo_verificado:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Google no ha verificado ese correo.")
-
-    usuario = _buscar_por_correo(db, cuenta.correo)
-    solicitud_nueva = False
-    if usuario is None:
-        solicitud_nueva = requiere_aprobacion()
-        usuario = Usuario(
-            nombre=cuenta.nombre,
-            correo=cuenta.correo,
-            contrasena_hash=cifrar_contrasena(secrets.token_urlsafe(32)),
-            correo_verificado_en=datetime.now(timezone.utc),
-            estado="pendiente" if solicitud_nueva else "aprobada",
-        )
-        db.add(usuario)
-        try:
-            db.commit()
-        except IntegrityError:   # dos accesos simultáneos con el mismo correo
-            db.rollback()
-            usuario = _buscar_por_correo(db, cuenta.correo)
-            if usuario is None:
-                raise HTTPException(status.HTTP_409_CONFLICT, CORREO_REPETIDO)
-        else:
-            db.refresh(usuario)
-    if solicitud_nueva and usuario.estado == "pendiente":
-        # Primera vez con ese correo: queda como solicitud y un administrador decide
-        avisar_solicitud(tareas, db, usuario)
-        return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content={"detail": SOLICITUD_ENVIADA}, background=tareas)
-    if not usuario.activo:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, mensaje_cuenta_inactiva(usuario))
-    _exigir_aprobada(usuario)
-    if not usuario.verificado:   # Google ya confirmó el correo
-        usuario.correo_verificado_en = datetime.now(timezone.utc)
-        db.commit()
-
-    return TokenSalida(
-        access_token=crear_token(usuario),
-        expira_en=minutos_expiracion() * 60,
-        usuario=UsuarioPublico.model_validate(usuario),
-    )
 
 
 @router.get(
@@ -399,40 +177,6 @@ def login_google(datos: GoogleEntrada, tareas: BackgroundTasks, db: Session = De
 def yo(usuario: Usuario = Depends(get_usuario_actual)):
     """Ruta protegida: requiere el token en el botón **Authorize**."""
     return usuario
-
-
-@router.post(
-    "/verificar",
-    response_model=Mensaje,
-    summary="Confirmar el correo con el enlace recibido",
-    responses={400: {"model": Error, "description": "Enlace inválido o vencido"}},
-)
-def verificar(datos: VerificarEntrada, tareas: BackgroundTasks, db: Session = Depends(get_db)):
-    """Marca el correo como verificado. Repetir el enlace no hace daño."""
-    leido = leer_token_verificacion(datos.token)
-    usuario = db.get(Usuario, leido[0]) if leido else None
-    if usuario is None or not usuario.activo or usuario.correo != leido[1]:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, ENLACE_VERIFICACION_INVALIDO)
-    if not usuario.verificado:
-        usuario.correo_verificado_en = datetime.now(timezone.utc)
-        db.commit()
-        tareas.add_task(enviar_correo, usuario.correo, *_correo_bienvenida(usuario))
-    return Mensaje(detail="Tu correo quedó verificado. Ya puedes iniciar sesión.")
-
-
-@router.post(
-    "/reenviar-verificacion",
-    status_code=status.HTTP_202_ACCEPTED,
-    response_model=Mensaje,
-    summary="Pedir otro enlace de verificación",
-    responses={422: {"model": Error, "description": "Correo inválido"}},
-)
-def reenviar_verificacion(datos: RecuperarEntrada, tareas: BackgroundTasks, db: Session = Depends(get_db)):
-    """Responde igual exista o no la cuenta, para no revelar qué correos están registrados."""
-    usuario = _buscar_por_correo(db, datos.correo)
-    if usuario is not None and usuario.activo and not usuario.verificado and smtp_configurado():
-        _enviar_verificacion(tareas, usuario)
-    return Mensaje(detail=RESPUESTA_REENVIAR)
 
 
 # --- Recuperación de contraseña (RF-03) ---------------------------------------
@@ -587,7 +331,6 @@ def restablecer_telegram(datos: RestablecerTelegramEntrada, db: Session = Depend
     if (
         usuario is None
         or not usuario.activo
-        or not usuario.verificado
         or not usuario.telegram_chat_id
         or usuario.telegram_verificado_en is None
     ):

@@ -24,3 +24,5 @@ dist-ssr
 *.sw?
 .vercel
 .env*
+# Configuracion de compilacion del servidor local (sin secretos)
+!.env.servidor

@@ -20,55 +20,60 @@ from seguridad import crear_token
 from tests.conftest import a_bytes, foto_fruto
 
 
-# --- storage.crear_urls_firmadas -------------------------------------------------
+# --- storage local (sustituye a Supabase Storage) --------------------------------
 
 @pytest.fixture()
-def storage_falso(monkeypatch):
-    monkeypatch.setenv("SUPABASE_URL", "https://ejemplo.supabase.co")
-    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "clave")
-    llamadas = []
-
-    def falso(metodo, url, clave, *, contenido=None, tipo_contenido="application/json"):
-        llamadas.append((metodo, url, json.loads(contenido)))
-        return json.dumps(falso.respuesta).encode()
-
-    monkeypatch.setattr(storage, "_solicitar", falso)
-    falso.respuesta = []
-    falso.llamadas = llamadas
-    return falso
+def storage_local(monkeypatch, tmp_path):
+    monkeypatch.setenv("ESCALA_ALMACENAMIENTO_DIR", str(tmp_path))
+    monkeypatch.setenv("JWT_SECRETO", "secreto-de-prueba-con-mas-de-32-caracteres")
+    monkeypatch.delenv("ESCALA_URL_PUBLICA", raising=False)
+    return tmp_path
 
 
-def test_lote_hace_una_sola_peticion_para_todas_las_rutas(storage_falso):
-    rutas = [f"u1/a{i}/vista-1.jpg" for i in range(30)]
-    storage_falso.respuesta = [{"path": r, "signedURL": f"/object/sign/escala-analisis/{r}?token=t"} for r in rutas]
-    enlaces = storage.crear_urls_firmadas(rutas)
-    assert len(storage_falso.llamadas) == 1
-    metodo, url, cuerpo = storage_falso.llamadas[0]
-    assert metodo == "POST" and url.endswith("/storage/v1/object/sign/escala-analisis")
-    assert cuerpo["paths"] == rutas
-    assert enlaces[rutas[0]] == f"https://ejemplo.supabase.co/storage/v1/object/sign/escala-analisis/{rutas[0]}?token=t"
+def test_lote_firma_solo_los_archivos_que_existen(storage_local):
+    storage.subir_objeto("u1/a/vista-1/original.jpg", b"jpg", "image/jpeg")
+    enlaces = storage.crear_urls_firmadas(["u1/a/vista-1/original.jpg", "u1/b/no-existe.jpg"])
+    assert enlaces["u1/a/vista-1/original.jpg"].startswith("/api/archivos/u1/a/vista-1/original.jpg?expira=")
+    assert enlaces["u1/b/no-existe.jpg"] is None
 
 
-def test_lote_deja_none_donde_storage_reporta_error(storage_falso):
-    storage_falso.respuesta = [
-        {"path": "a.jpg", "signedURL": "/object/sign/escala-analisis/a.jpg?token=t"},
-        {"path": "b.jpg", "error": "Object not found", "signedURL": None},
-    ]
-    enlaces = storage.crear_urls_firmadas(["a.jpg", "b.jpg", "c.jpg"])
-    assert enlaces["a.jpg"].startswith("https://")
-    assert enlaces["b.jpg"] is None and enlaces["c.jpg"] is None
-
-
-def test_lote_vacio_no_llama_a_storage(storage_falso):
+def test_lote_vacio(storage_local):
     assert storage.crear_urls_firmadas([]) == {}
-    assert storage_falso.llamadas == []
 
 
-def test_lote_rechaza_respuesta_invalida(storage_falso):
-    storage_falso.respuesta = {"mensaje": "no es una lista"}
+def test_rutas_fuera_de_la_carpeta_se_rechazan(storage_local):
     with pytest.raises(HTTPException) as error:
-        storage.crear_urls_firmadas(["a.jpg"])
-    assert error.value.status_code == 502
+        storage.subir_objeto("../fuera.jpg", b"x", "image/jpeg")
+    assert error.value.status_code == 400
+    assert storage.crear_urls_firmadas(["../fuera.jpg"]) == {"../fuera.jpg": None}
+
+
+def test_subir_sin_reemplazar_no_sobrescribe(storage_local):
+    storage.subir_objeto("perfiles/1/foto.jpg", b"uno", "image/jpeg")
+    with pytest.raises(HTTPException):
+        storage.subir_objeto("perfiles/1/foto.jpg", b"dos", "image/jpeg")
+    storage.subir_objeto("perfiles/1/foto.jpg", b"dos", "image/jpeg", reemplazar=True)
+    assert storage.obtener_objeto_opcional("perfiles/1/foto.jpg") == b"dos"
+
+
+def test_eliminar_borra_archivos_y_carpetas_vacias(storage_local):
+    storage.subir_objeto("7/op/vista-1/original.jpg", b"x", "image/jpeg")
+    storage.eliminar_objetos(["7/op/vista-1/original.jpg", "7/op/vista-1/no-existe.png"])
+    assert storage.obtener_objeto_opcional("7/op/vista-1/original.jpg") is None
+    assert not (storage_local / "7").exists()
+
+
+def test_descarga_exige_firma_vigente(storage_local):
+    storage.subir_objeto("u1/a/foto.png", b"PNGDATA", "image/png")
+    cliente = TestClient(main.app)
+    enlace = storage.crear_url_firmada("u1/a/foto.png")
+    respuesta = cliente.get(enlace)
+    assert respuesta.status_code == 200 and respuesta.content == b"PNGDATA"
+    assert respuesta.headers["content-type"] == "image/png"
+    assert cliente.get(enlace.replace("firma=", "firma=0")).status_code == 404
+    assert cliente.get("/api/archivos/u1/a/foto.png").status_code == 404
+    vencido = storage._enlace("u1/a/foto.png", -10)
+    assert cliente.get(vencido).status_code == 404
 
 
 # --- GET /api/analisis -----------------------------------------------------------

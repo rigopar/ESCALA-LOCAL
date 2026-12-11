@@ -19,8 +19,8 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from auth import CORREO_REPETIDO, MAX_INTENTOS, MINUTOS_BLOQUEO, _bloqueado, _buscar_por_correo, _enviar_verificacion
-from correo import enviar_correo, smtp_configurado
+from auth import CORREO_REPETIDO, MAX_INTENTOS, MINUTOS_BLOQUEO, _bloqueado, _buscar_por_correo
+from correo import enviar_correo
 from database import get_db
 from models import TokenRecuperacion, Usuario, VerificacionCelular, VerificacionTelegram
 from schemas import (
@@ -354,8 +354,7 @@ def cambiar_correo(
     usuario: Usuario = Depends(get_usuario_actual),
     db: Session = Depends(get_db),
 ):
-    """Con servidor de correo, el correo nuevo queda pendiente de verificar: la sesión actual
-    sigue abierta, pero el próximo inicio de sesión pide abrir el enlace enviado."""
+    """Cambia el correo de inmediato (sin enlace de verificación); el anterior recibe un aviso."""
     if datos.correo == usuario.correo.lower():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ese ya es el correo de tu cuenta.")
     _confirmar_contrasena(db, usuario, datos.contrasena)
@@ -364,9 +363,8 @@ def cambiar_correo(
         raise HTTPException(status.HTTP_409_CONFLICT, CORREO_REPETIDO)
 
     anterior = usuario.correo
-    verificacion_activa = smtp_configurado()
     usuario.correo = datos.correo
-    usuario.correo_verificado_en = None if verificacion_activa else datetime.now(timezone.utc)
+    usuario.correo_verificado_en = datetime.now(timezone.utc)
     try:
         db.commit()
     except IntegrityError:   # otra cuenta tomó ese correo al mismo tiempo
@@ -378,14 +376,9 @@ def cambiar_correo(
         usuario.nombre, "El correo de tu cuenta de Escala cambió",
         f"El correo de tu cuenta de Escala se cambió a {usuario.correo}. Este correo ya no sirve para iniciar sesión.",
     ))
-    if verificacion_activa:
-        _enviar_verificacion(tareas, usuario)
-        mensaje = (f"Correo actualizado. Te enviamos un enlace a {usuario.correo}: ábrelo antes de tu "
-                   "próximo inicio de sesión.")
-    else:
-        mensaje = "Correo actualizado. Úsalo la próxima vez que inicies sesión."
-    return CambioCorreoSalida(detail=mensaje, usuario=UsuarioPublico.model_validate(usuario),
-                              requiere_verificacion=verificacion_activa)
+    return CambioCorreoSalida(detail="Correo actualizado. Úsalo la próxima vez que inicies sesión.",
+                              usuario=UsuarioPublico.model_validate(usuario),
+                              requiere_verificacion=False)
 
 
 @router.post("/contrasena", response_model=TokenSalida, summary="Cambiar la contraseña",
